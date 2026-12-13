@@ -13,8 +13,9 @@ export interface Job {
   result?: CompressResult;
 }
 
-export function useCompression() {
-  const [job, setJob] = useState<Job | null>(null);
+/** Fits run one at a time in a worker. `initial` is a finished fit kept from an earlier visit. */
+export function useCompression(initial: Job | null = null) {
+  const [job, setJob] = useState<Job | null>(initial);
   const cancel = useRef<(() => void) | null>(null);
 
   useEffect(() => () => cancel.current?.(), []);
@@ -34,5 +35,11 @@ export function useCompression() {
     });
   }, []);
 
-  return { job, run };
+  const reset = useCallback(() => {
+    cancel.current?.();
+    cancel.current = null;
+    setJob(null);
+  }, []);
+
+  return { job, run, reset };
 }

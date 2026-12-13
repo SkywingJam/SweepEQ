@@ -2,25 +2,39 @@ import { TriangleAlert, Volume2 } from 'lucide-react';
 import { useAudio, useDict } from '../lib/context';
 import { fill } from './range';
 
-export function VolumeControl() {
+/** The tools show a label and a hint. `compact` is the single row of the guided volume step. */
+export function VolumeControl({ compact }: { compact?: boolean }) {
   const t = useDict();
   const { volume, setVolume } = useAudio();
   const percent = Math.round(volume * 100);
+  const slider = (
+    <input
+      type="range"
+      min={0}
+      max={1}
+      step={0.01}
+      value={volume}
+      aria-label={compact ? t.volume : undefined}
+      aria-valuetext={`${percent}%`}
+      style={fill(volume)}
+      onChange={(e) => setVolume(e.target.valueAsNumber)}
+    />
+  );
+  if (compact) {
+    return (
+      <div className="vol">
+        <Volume2 aria-hidden />
+        {slider}
+        <output>{percent}%</output>
+      </div>
+    );
+  }
   return (
     <div className="volume">
       <label>
         <Volume2 aria-hidden />
         <span className="volume-label">{t.volume}</span>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          aria-valuetext={`${percent}%`}
-          style={fill(volume)}
-          onChange={(e) => setVolume(e.target.valueAsNumber)}
-        />
+        {slider}
         <output>{percent}%</output>
       </label>
       <p className="hint">{t.volumeHint}</p>

@@ -10,6 +10,14 @@ export interface AudioControls {
   volume: number;
   setVolume: (volume: number) => void;
 }
+export interface Prefs {
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
+  toggleLang: () => void;
+}
+export const PrefsContext = createContext<Prefs | null>(null);
+export const usePrefs = (): Prefs => use(PrefsContext)!;
+
 export const AudioControlsContext = createContext<AudioControls | null>(null);
 
 export function useAudio(): AudioControls & EngineState {

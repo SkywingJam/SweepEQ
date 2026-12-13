@@ -36,7 +36,8 @@ export const formatDb = (db: number): string => {
 export const formatHz = (freq: number): string =>
   freq >= 1000 ? `${(freq / 1000).toFixed(2).replace(/\.?0+$/, '')} kHz` : `${Math.round(freq)} Hz`;
 
-export function EqChart({ series }: { series: Series[] }) {
+/** `compact` keeps the chart short enough to share a screen with its controls. */
+export function EqChart({ series, compact }: { series: Series[]; compact?: boolean }) {
   const t = useDict();
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
@@ -70,7 +71,11 @@ export function EqChart({ series }: { series: Series[] }) {
   }, [curves]);
 
   const narrow = width < NARROW;
-  const height = narrow ? NARROW_HEIGHT : HEIGHT;
+  const height = compact
+    ? Math.round(Math.min(250, Math.max(170, width * 0.42)))
+    : narrow
+      ? NARROW_HEIGHT
+      : HEIGHT;
   const innerWidth = Math.max(1, width - MARGIN.left - MARGIN.right);
   const innerHeight = height - MARGIN.top - MARGIN.bottom;
   const bottom = ticks[0]!;

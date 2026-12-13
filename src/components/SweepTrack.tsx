@@ -7,6 +7,9 @@ import { formatTick, FREQ_TICKS, freqToPos, MAX_FREQ, MIN_FREQ, posToFreq } from
 interface Props {
   groups: Annotation[];
   playhead: RefObject<HTMLDivElement | null>;
+  readout: RefObject<HTMLOutputElement | null>;
+  /** Shows the frequency in the corner of the track. */
+  withReadout?: boolean;
   onDragStart: (pos: number) => void;
   onDrag: (pos: number) => void;
   onDragEnd: (released: boolean) => void;
@@ -15,6 +18,8 @@ interface Props {
 }
 
 const MINOR = [30, 40, 60, 70, 80, 90, 300, 400, 600, 700, 800, 900, 3000, 4000, 6000, 7000, 8000, 9000];
+/** Labels kept where the track is small or busy. */
+const SPARSE = [20, 100, 1000, 10000];
 const PREVIEW_DB = 6;
 const STEPS = 400;
 
@@ -33,7 +38,8 @@ function previewPath(group: Annotation): string | null {
   return `M0 100 ${points.map(([pos, f]) => `L${(pos * 1000).toFixed(1)} ${top(bandDb(band, f))}`).join(' ')} L1000 100 Z`;
 }
 
-export function SweepTrack({ groups, playhead, onDragStart, onDrag, onDragEnd, onNudge, onJump }: Props) {
+export function SweepTrack(props: Props) {
+  const { groups, playhead, readout, withReadout, onDragStart, onDrag, onDragEnd, onNudge, onJump } = props;
   const t = useDict();
   const track = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
@@ -82,7 +88,11 @@ export function SweepTrack({ groups, playhead, onDragStart, onDrag, onDragEnd, o
         <i key={f} className="track-line minor" style={{ left: `${freqToPos(f) * 100}%` }} />
       ))}
       {FREQ_TICKS.map((f) => (
-        <i key={f} className="track-line" style={{ left: `${freqToPos(f) * 100}%` }}>
+        <i
+          key={f}
+          className={`track-line${SPARSE.includes(f) ? ' sparse' : ''}`}
+          style={{ left: `${freqToPos(f) * 100}%` }}
+        >
           <span>{formatTick(f)}</span>
         </i>
       ))}
@@ -119,6 +129,7 @@ export function SweepTrack({ groups, playhead, onDragStart, onDrag, onDragEnd, o
         );
       })}
 
+      {withReadout && <output className="track-readout" ref={readout} aria-hidden />}
       <div
         ref={playhead}
         className="playhead"

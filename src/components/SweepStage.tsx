@@ -1,7 +1,6 @@
 import { ArrowRight, AudioWaveform, Play, Square, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addsSecondPeak,
   annotationMarkers,
   groupMarkers,
   looksNested,
@@ -10,21 +9,23 @@ import {
   type MarkerType,
 } from '../lib/annotations';
 import { useAudio, useDict } from '../lib/context';
-import { clampFreq, freqToPos, MAX_FREQ, MIN_FREQ, posToFreq, regionOf } from '../lib/freq';
+import { clampFreq, regionOf } from '../lib/freq';
+import { SPACE_MARKS, useMarkKeys, useSweep } from '../lib/useSweep';
 import { roundTo } from '../dsp/bands';
 import { StageHeader } from './StageHeader';
 import { SweepTrack } from './SweepTrack';
 import { AudioNotice, VolumeControl } from './VolumeControl';
 
 interface Props {
-  /** False while another step or the guide is in front. Shortcuts then stay quiet. */
-  active: boolean;
   markers: Marker[];
+  /** Adds a mark. False when it would put a second peak inside a region. */
+  onAdd: (type: MarkerType, freq: number) => boolean;
   onMarkers: (markers: Marker[]) => void;
+  onUndo: () => void;
+  canUndo: boolean;
   error: { error: AnnotationError; index: number } | null;
   onNext: () => void;
   onSkip: () => void;
-  onHelp: () => void;
 }
 
 const TYPES: MarkerType[] = ['start', 'peak', 'end'];
@@ -34,77 +35,27 @@ const KEYS: Record<string, MarkerType> = {
   arrowleft: 'start',
   w: 'peak',
   arrowup: 'peak',
+  ' ': 'peak',
   d: 'end',
   arrowright: 'end',
 };
 const NOTICE_MS = 4000;
 
-const isEditable = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  target.closest('input, textarea, select, [role="slider"], [contenteditable]') !== null;
-
-export function SweepStage({ active, markers, onMarkers, error, onNext, onSkip, onHelp }: Props) {
+export function SweepStage({ markers, onAdd, onMarkers, onUndo, canUndo, error, onNext, onSkip }: Props) {
   const t = useDict();
-  const { engine, mode } = useAudio();
-  const nextId = useRef(1);
-  const history = useRef<Marker[][]>([]);
+  const { engine } = useAudio();
   const [notice, setNotice] = useState(false);
-
-  // The playhead moves every frame, so it is written straight to the page.
-  const freq = useRef(MIN_FREQ);
-  const playhead = useRef<HTMLDivElement>(null);
   const readout = useRef<HTMLSpanElement>(null);
   const region = useRef<HTMLSpanElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const resumeSweep = useRef(false);
-
-  const moveTo = useCallback(
-    (next: number) => {
-      freq.current = clampFreq(next);
-      const hz = Math.round(freq.current);
-      const head = playhead.current;
-      if (head) {
-        head.style.left = `${freqToPos(freq.current) * 100}%`;
-        head.setAttribute('aria-valuenow', String(hz));
-        head.setAttribute('aria-valuetext', `${hz} Hz`);
-      }
-      if (readout.current) readout.current.textContent = String(hz);
-      if (region.current) region.current.textContent = t.regions[regionOf(hz)];
-    },
-    [t],
-  );
-
-  useEffect(() => moveTo(freq.current), [moveTo]);
-
-  const sweeping = mode === 'sweep';
-  useEffect(() => {
-    if (!sweeping) return;
-    let frame = requestAnimationFrame(function tick() {
-      const position = engine.sweepPosition();
-      if (position !== null) moveTo(position);
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [engine, moveTo, sweeping]);
-
-  const change = (next: Marker[]) => {
-    history.current.push(markers);
-    onMarkers(next);
-  };
+  const sweep = useSweep((hz) => {
+    if (readout.current) readout.current.textContent = String(hz);
+    if (region.current) region.current.textContent = t.regions[regionOf(hz)];
+  });
+  const { showSweeping, showTone } = sweep;
 
   const add = (type: MarkerType) => {
-    const at = roundTo(engine.sweepPosition() ?? freq.current, 1);
-    if (addsSecondPeak(markers, type, at)) {
-      setNotice(true);
-      return;
-    }
-    setNotice(false);
-    change([...markers, { id: nextId.current++, type, freq: at }]);
-  };
-
-  const undo = () => {
-    const previous = history.current.pop();
-    if (previous) onMarkers(previous);
+    const ok = onAdd(type, roundTo(sweep.position(), 1));
+    setNotice(!ok);
   };
 
   useEffect(() => {
@@ -113,55 +64,15 @@ export function SweepStage({ active, markers, onMarkers, error, onNext, onSkip, 
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const addRef = useRef(add);
-  addRef.current = add;
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isEditable(event.target)) return;
-      const type = KEYS[event.key.toLowerCase()];
-      if (!type) return;
-      event.preventDefault();
-      addRef.current(type);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active]);
+  useMarkKeys(KEYS, add);
 
-  const seek = (next: number) => {
-    moveTo(next);
-    engine.setFrequency(freq.current);
-  };
-  const dragStart = (pos: number) => {
-    // Hold a steady tone while dragging. The sweep picks up from there on release.
-    resumeSweep.current = engine.getState().mode === 'sweep';
-    setDragging(true);
-    moveTo(posToFreq(pos));
-    if (resumeSweep.current) engine.playTone(freq.current);
-    else engine.setFrequency(freq.current);
-  };
-  const dragEnd = (released: boolean) => {
-    setDragging(false);
-    const resume = resumeSweep.current && engine.getState().mode === 'tone';
-    resumeSweep.current = false;
-    if (!resume) return;
-    if (released && freq.current < MAX_FREQ * 0.99) engine.playSweep(freq.current);
-    else engine.stop();
-  };
-  const nudge = (next: number) => {
-    if (engine.getState().mode === 'sweep') engine.playTone(next);
-    seek(next);
-  };
-
-  const showSweeping = sweeping || (dragging && resumeSweep.current && mode === 'tone');
-  const showTone = mode === 'tone' && !showSweeping;
+  const change = onMarkers;
 
   const groups = useMemo(() => groupMarkers(markers), [markers]);
 
   return (
     <>
-      <StageHeader title={t.sweep.title} intro={t.sweep.intro} onHelp={onHelp} />
+      <StageHeader title={t.sweep.title} intro={t.sweep.intro} />
 
       <div className="panel">
         <div className="scope-top">
@@ -175,30 +86,24 @@ export function SweepStage({ active, markers, onMarkers, error, onNext, onSkip, 
           <VolumeControl />
         </div>
 
-        <SweepTrack
-          groups={groups}
-          playhead={playhead}
-          onDragStart={dragStart}
-          onDrag={(pos) => seek(posToFreq(pos))}
-          onDragEnd={dragEnd}
-          onNudge={(ratio) => nudge(freq.current * ratio)}
-          onJump={nudge}
-        />
+        <SweepTrack groups={groups} {...sweep.trackProps} />
 
         <div className="transport">
           <div className="transport-group">
             <button
               type="button"
-              className={`button ${showSweeping ? 'sounding' : 'primary'}`}
-              onClick={() => (showSweeping ? engine.stop() : engine.playSweep(freq.current))}
+              className={`button${showSweeping ? ' sounding' : ''}`}
+              onClick={() => (showSweeping ? engine.stop() : engine.playSweep(sweep.freq.current))}
+              {...SPACE_MARKS}
             >
               {showSweeping ? <Square aria-hidden /> : <Play aria-hidden />}
               {showSweeping ? t.sweep.stop : t.sweep.play}
             </button>
             <button
               type="button"
-              className={`button ${showTone ? 'sounding' : ''}`}
-              onClick={() => (showTone ? engine.stop() : engine.playTone(freq.current))}
+              className={`button${showTone ? ' sounding' : ''}`}
+              onClick={() => (showTone ? engine.stop() : engine.playTone(sweep.freq.current))}
+              {...SPACE_MARKS}
             >
               {showTone ? <Square aria-hidden /> : <AudioWaveform aria-hidden />}
               {showTone ? t.sweep.stopTone : t.sweep.tone}
@@ -213,6 +118,7 @@ export function SweepStage({ active, markers, onMarkers, error, onNext, onSkip, 
                 className="button mark"
                 aria-keyshortcuts={SHORTCUT[type]}
                 onClick={() => add(type)}
+                {...SPACE_MARKS}
               >
                 {t.markers[type]}
                 <kbd aria-hidden>{SHORTCUT[type]}</kbd>
@@ -233,8 +139,8 @@ export function SweepStage({ active, markers, onMarkers, error, onNext, onSkip, 
 
       <div className="marks-head">
         <h2>{t.sweep.list}</h2>
-        {history.current.length > 0 && (
-          <button type="button" className="button quiet" onClick={undo}>
+        {canUndo && (
+          <button type="button" className="button quiet" onClick={onUndo}>
             <Undo2 aria-hidden />
             {t.sweep.undo}
           </button>

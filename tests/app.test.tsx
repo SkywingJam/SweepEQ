@@ -1,54 +1,17 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../src/App';
 import { parseApo } from '../src/dsp/apo';
-import { compress } from '../src/dsp/compress';
 import { fitError } from '../src/dsp/response';
 import type { VoicingId } from '../src/dsp/voicing';
-import type { WorkerReply, WorkerRequest } from '../src/dsp/compress.worker';
 import { DICTS } from '../src/lib/i18n';
-import { fakeEngine } from './helpers/audio';
-
-/** Runs the real fit in place of the browser's worker. */
-class FakeWorker {
-  static mode: 'work' | 'crash' | 'hang' = 'work';
-  static created = 0;
-  static terminated = 0;
-  onmessage: ((event: { data: WorkerReply }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  onmessageerror: (() => void) | null = null;
-  private dead = false;
-  constructor() {
-    FakeWorker.created++;
-  }
-  postMessage({ bands, options }: WorkerRequest) {
-    const { mode } = FakeWorker;
-    setTimeout(() => {
-      if (this.dead || mode === 'hang') return;
-      if (mode === 'crash') this.onerror?.();
-      else this.onmessage?.({ data: { ok: true, result: compress(bands, options) } });
-    });
-  }
-  terminate() {
-    this.dead = true;
-    FakeWorker.terminated++;
-  }
-}
+import type { Tool } from '../src/lib/route';
+import { button, click, FakeWorker, heading, open as openAt, setUp } from './helpers/app';
 
 const t = DICTS.en;
-const button = (name: string | RegExp) => screen.getByRole('button', { name });
-const click = (name: string | RegExp) => fireEvent.click(button(name));
-const exported = () => document.querySelector('section:not([hidden]) .export pre')!.textContent!;
-
-function open({ guide = false } = {}) {
-  if (!guide) {
-    localStorage.setItem('sweepeq:guide-sweep', 'seen');
-    localStorage.setItem('sweepeq:guide-tune', 'seen');
-  }
-  const { engine, contexts } = fakeEngine();
-  render(<App createEngine={() => engine} />);
-  return { engine, contexts };
-}
+const exported = () => document.querySelector('.export pre')!.textContent!;
+const open = () => openAt('#/tools/sweep');
+const nav = (tool: Tool) =>
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: t.tools[tool].name }));
 
 const playheadTo = (freq: number) => {
   const slider = screen.getByRole('slider', { name: t.sweep.position });
@@ -56,13 +19,7 @@ const playheadTo = (freq: number) => {
   for (let i = 0; i < Math.round(Math.log2(freq / 20) * 48); i++) fireEvent.keyDown(slider, { key: 'ArrowRight' });
 };
 
-beforeEach(() => {
-  localStorage.clear();
-  Object.assign(FakeWorker, { mode: 'work', created: 0, terminated: 0 });
-  vi.stubGlobal('Worker', FakeWorker);
-  vi.stubGlobal('scrollTo', vi.fn());
-  vi.stubGlobal('fetch', vi.fn());
-});
+beforeEach(setUp);
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -128,7 +85,7 @@ describe('listening test', () => {
   it('explains an unfinished mark instead of moving on, and undoes it', () => {
     open();
     fireEvent.keyDown(window, { key: 'a' });
-    click(new RegExp(t.steps.tune));
+    nav('tune');
     expect(screen.getByRole('alert').textContent).toBe(t.sweep.errors.incomplete(1));
     click(t.sweep.undo);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -167,12 +124,41 @@ describe('listening test', () => {
     expect(engine.getState().mode).toBe('idle');
     expect(contexts[0]!.sounding).toEqual([]);
   });
+
+  it('plays the held spot from silence and goes quiet on release', () => {
+    const { engine } = open();
+    const track = document.querySelector('.track')!;
+    const pointer = { pointerId: 1, button: 0, clientX: 0 };
+    fireEvent.pointerDown(track, pointer);
+    expect(engine.getState().mode).toBe('tone');
+    // A held spot is not the hold-tone button.
+    expect(button(t.sweep.tone)).toBeTruthy();
+    fireEvent.pointerUp(track, pointer);
+    expect(engine.getState().mode).toBe('idle');
+
+    // With the tone button on, holding the track only moves it.
+    click(t.sweep.tone);
+    fireEvent.pointerDown(track, pointer);
+    fireEvent.pointerUp(track, pointer);
+    expect(engine.getState().mode).toBe('tone');
+  });
+
+  it('marks a peak with Space, also with focus on the play button', () => {
+    open();
+    const play = button(t.sweep.play);
+    play.focus();
+    const down = fireEvent.keyDown(play, { key: ' ' });
+    expect(down).toBe(false);
+    expect(fireEvent.keyUp(play, { key: ' ' })).toBe(false);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    // On other buttons, Space keeps pressing that button.
+    fireEvent.keyDown(button(t.sweep.skip), { key: ' ' });
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
 });
 
 describe('sound safety', () => {
-  it('is silent on arrival and stops on blur, hiding, step changes and help', () => {
-    const { engine, contexts } = open();
-    expect(contexts).toHaveLength(0);
+  it('is silent on arrival and stops on blur, hiding, tool changes, the guide and going home', () => {
     const stops: [string, () => void][] = [
       ['blur', () => fireEvent.blur(window)],
       ['pagehide', () => fireEvent(window, new Event('pagehide'))],
@@ -184,11 +170,14 @@ describe('sound safety', () => {
           hidden.mockRestore();
         },
       ],
-      ['step', () => click(new RegExp(t.steps.compress))],
-      ['help', () => click(t.help)],
+      ['tool', () => nav('compress')],
+      ['guide', () => click(t.guide)],
+      ['home', () => click('SweepEQ')],
     ];
     for (const [name, stop] of stops) {
-      fireEvent.click(screen.getAllByRole('button', { name: new RegExp(t.steps.sweep) })[0]!);
+      cleanup();
+      const { engine, contexts } = open();
+      expect(contexts, name).toHaveLength(0);
       click(t.sweep.tone);
       expect(engine.getState().mode, name).toBe('tone');
       stop();
@@ -204,8 +193,6 @@ describe('sound safety', () => {
 });
 
 describe('voicing', () => {
-  const step = (name: string) =>
-    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: new RegExp(name) }));
   const slide = (id: VoicingId, value: string) =>
     fireEvent.change(screen.getByRole('slider', { name: t.voicing.controls[id].name }), { target: { value } });
 
@@ -238,8 +225,8 @@ describe('voicing', () => {
     // A changed voicing is a different curve, so the old result has to go.
     click(t.compress.editVoicing);
     slide('stage', '4');
-    step(t.steps.compress);
-    expect(document.querySelector('section:not([hidden]) .export')).toBeNull();
+    nav('compress');
+    expect(document.querySelector('.export')).toBeNull();
     click(t.compress.fewer);
     click(t.compress.run(4));
     await waitFor(() => expect(parseApo(exported()).bands).toHaveLength(4));
@@ -248,13 +235,13 @@ describe('voicing', () => {
 
   it('works on its own from a flat curve and resets to nothing', () => {
     open();
-    step(t.steps.voicing);
+    nav('voicing');
     expect(screen.getByText(t.voicing.base.flat(0))).toBeTruthy();
     expect(button(t.tune.compress(5))).toHaveProperty('disabled', true);
     slide('treble', '-2.5');
     expect(parseApo(exported()).bands).toEqual([{ type: 'HSC', freq: 8000, gain: -2.5, q: 0.7 }]);
     click(t.voicing.reset);
-    expect(document.querySelector('section:not([hidden]) .export')).toBeNull();
+    expect(document.querySelector('.export')).toBeNull();
     expect(button(t.tune.compress(5))).toHaveProperty('disabled', true);
   });
 
@@ -267,10 +254,14 @@ describe('voicing', () => {
     slide('stage', '2');
     expect(screen.getByText(t.voicing.base.paste(1))).toBeTruthy();
     expect(parseApo(exported()).bands.map((b) => b.gain)).toEqual([-3, -2]);
-    fireEvent.change(text, { target: { value: 'Filter 1: ON PK Fc oops' } });
+    nav('compress');
+    fireEvent.change(screen.getByRole('textbox', { name: t.compress.textLabel }), {
+      target: { value: 'Filter 1: ON PK Fc oops' },
+    });
+    nav('voicing');
     expect(screen.getByText(t.voicing.blocked)).toBeTruthy();
     expect(button(t.tune.compress(5))).toHaveProperty('disabled', true);
-    step(t.steps.compress);
+    nav('compress');
     expect(button(t.compress.run(5))).toHaveProperty('disabled', true);
   });
 });
@@ -290,11 +281,11 @@ describe('compressing pasted text', () => {
     await waitFor(() => expect(parseApo(exported()).bands).toHaveLength(5));
     expect(parseApo(exported()).bands[0]).toMatchObject({ type: 'LSC', freq: 100, gain: 4 });
     expect(exported()).toMatch(/^Preamp: -\d/);
-    const curves = () => [...document.querySelectorAll('section:not([hidden]) .curve')].map((c) => c.classList[1]);
+    const curves = () => [...document.querySelectorAll('.curve')].map((c) => c.classList[1]);
     expect(curves()).toEqual(['original', 'compressed']);
     fireEvent.click(screen.getByRole('radio', { name: t.chart.compressed }));
     expect(curves()).toEqual(['compressed']);
-    expect(document.querySelector('section:not([hidden]) .curve')!.getAttribute('d')).not.toMatch(/NaN|Infinity/);
+    expect(document.querySelector('.curve')!.getAttribute('d')).not.toMatch(/NaN|Infinity/);
 
     const before = exported();
     click(t.compress.fewer);
@@ -311,7 +302,7 @@ describe('compressing pasted text', () => {
     click(t.compress.run(5));
     await waitFor(() => exported());
     paste('Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1');
-    expect(document.querySelector('section:not([hidden]) .export')).toBeNull();
+    expect(document.querySelector('.export')).toBeNull();
   });
 
   it('blocks text it cannot fully read and names the line', () => {
@@ -360,17 +351,37 @@ describe('compressing pasted text', () => {
 });
 
 describe('page', () => {
-  it('opens the guide once, with the page behind it out of reach', () => {
-    open({ guide: true });
-    const dialog = screen.getByRole('dialog');
-    expect(document.querySelector('.app')!.hasAttribute('inert')).toBe(true);
-    fireEvent.keyDown(window, { key: 'w' });
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
-    fireEvent.click(within(dialog).getByRole('button', { name: t.sweep.guide.start }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    cleanup();
-    render(<App createEngine={() => fakeEngine().engine} />);
-    expect(screen.queryByRole('dialog')).toBeNull();
+  it('opens on the home page and reaches each tool from there', () => {
+    openAt();
+    expect(heading()).toBe(t.home.title);
+    const titles: [Tool, string][] = [
+      ['sweep', t.sweep.title],
+      ['tune', t.tune.emptyTitle],
+      ['voicing', t.voicing.title],
+      ['compress', t.compress.title],
+    ];
+    for (const [tool, title] of titles) {
+      click(new RegExp(`^${t.tools[tool].name}(?!EQ)`));
+      expect(location.hash).toBe(`#/tools/${tool}`);
+      expect(heading(), tool).toBe(title);
+      click('SweepEQ');
+      expect(heading()).toBe(t.home.title);
+    }
+  });
+
+  it('leads from each tool into the matching guided step', () => {
+    const cases: [Tool, string][] = [
+      ['sweep', t.flow.volume.title],
+      ['tune', t.flow.volume.title],
+      ['voicing', t.flow.voicing.title],
+      ['compress', t.flow.slots.title],
+    ];
+    for (const [tool, title] of cases) {
+      cleanup();
+      openAt(`#/tools/${tool}`);
+      click(t.guide);
+      expect(heading(), tool).toBe(title);
+    }
   });
 
   it('switches language and theme and remembers both', () => {
@@ -387,7 +398,7 @@ describe('page', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
-  it('stores display choices only and never calls the network', async () => {
+  it('never calls the network', async () => {
     open();
     playheadTo(3000);
     fireEvent.keyDown(window, { key: 'w' });
@@ -395,15 +406,6 @@ describe('page', () => {
     click(t.compress.example);
     click(t.compress.run(5));
     await waitFor(() => exported());
-    click(t.theme.toDark);
-    click(t.otherLang.aria);
-    expect(Object.keys(localStorage).sort()).toEqual([
-      'sweepeq:guide-sweep',
-      'sweepeq:guide-tune',
-      'sweepeq:lang',
-      'sweepeq:theme',
-    ]);
-    expect(Object.values(localStorage).sort()).toEqual(['dark', 'seen', 'seen', 'zh']);
     expect(sessionStorage).toHaveLength(0);
     expect(fetch).not.toHaveBeenCalled();
   });

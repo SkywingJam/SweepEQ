@@ -102,8 +102,11 @@ export class AudioEngine {
     );
   }
 
-  /** Pink noise through every band in series, narrowed to the area around the active one. */
-  playNoise(bands: readonly Band[], active: number) {
+  /**
+   * Pink noise through every band in series. With an active band, the noise is
+   * narrowed to the area around it; without one, it stays full range.
+   */
+  playNoise(bands: readonly Band[], active = -1) {
     this.start(
       'noise',
       (ctx, env) => {
@@ -122,11 +125,15 @@ export class AudioEngine {
           last = filter;
           if (i === active) activeGain = filter.gain;
         });
-        const focus = ctx.createBiquadFilter();
-        focus.type = 'bandpass';
-        focus.frequency.value = bands[active]!.freq;
-        focus.Q.value = 0.5;
-        last.connect(focus).connect(env);
+        const target = bands[active];
+        if (target) {
+          const focus = ctx.createBiquadFilter();
+          focus.type = 'bandpass';
+          focus.frequency.value = target.freq;
+          focus.Q.value = 0.5;
+          last = last.connect(focus);
+        }
+        last.connect(env);
         return { source, env, activeGain };
       },
       NOISE_LEVEL,

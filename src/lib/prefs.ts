@@ -1,8 +1,11 @@
 export type Lang = 'en' | 'zh';
 export type Theme = 'light' | 'dark';
 
-/** Only display choices are stored. Markers and EQ settings never are. */
-type Key = 'lang' | 'theme' | 'guide-sweep' | 'guide-tune';
+/**
+ * Display choices, each in its own entry so `public/theme.js` can read the
+ * theme before the first paint. Progress and results live in `store.ts`.
+ */
+type Key = 'lang' | 'theme';
 
 const PREFIX = 'sweepeq:';
 
