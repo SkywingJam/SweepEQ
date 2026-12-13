@@ -5,7 +5,7 @@ import { useDict } from '../lib/context';
 import { formatTick, FREQ_TICKS, freqToPos, MAX_FREQ, MIN_FREQ } from '../lib/freq';
 
 export interface Series {
-  id: 'original' | 'compressed';
+  id: 'base' | 'original' | 'compressed';
   label: string;
   bands: readonly Band[];
   visible: boolean;

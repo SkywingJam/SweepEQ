@@ -16,7 +16,8 @@ interface Props {
   targets: Target[];
   bandCount: number;
   onResult: (bands: Band[]) => void;
-  onCompress: (bands: Band[], start: boolean) => void;
+  onVoicing: () => void;
+  onCompress: () => void;
   onSweep: () => void;
   onHelp: () => void;
 }
@@ -36,7 +37,7 @@ const newPass = (count: number): Pass => ({
   gain: randomStart(),
 });
 
-export function TuneStage({ targets, bandCount, onResult, onCompress, onSweep, onHelp }: Props) {
+export function TuneStage({ targets, bandCount, onResult, onVoicing, onCompress, onSweep, onHelp }: Props) {
   const t = useDict();
   const { engine, mode } = useAudio();
   const [pass, setPass] = useState(() => newPass(targets.length));
@@ -105,16 +106,17 @@ export function TuneStage({ targets, bandCount, onResult, onCompress, onSweep, o
           <EqChart series={series} />
         </div>
         <div className="actions">
-          <button type="button" className="button primary" onClick={() => onCompress(result, true)}>
+          <button type="button" className="button primary" onClick={onVoicing}>
+            {t.tune.voicing}
+            <ArrowRight aria-hidden />
+          </button>
+          <button type="button" className="button" onClick={onCompress}>
             <Minimize2 aria-hidden />
             {t.tune.compress(bandCount)}
           </button>
-          <button type="button" className="button" onClick={again}>
+          <button type="button" className="button quiet" onClick={again}>
             <RotateCcw aria-hidden />
             {t.tune.again}
-          </button>
-          <button type="button" className="button quiet" onClick={() => onCompress(result, false)}>
-            {t.tune.options}
           </button>
         </div>
         <div className="panel">

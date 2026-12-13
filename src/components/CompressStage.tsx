@@ -1,6 +1,6 @@
 import { LoaderCircle, Minimize2, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { formatApo, formatGain, parseApo, type ApoIssue } from '../dsp/apo';
+import { formatApo, formatGain, type ApoIssue, type ParsedApo } from '../dsp/apo';
 import { bandsKey, type Band } from '../dsp/bands';
 import {
   MAX_COUNT,
@@ -10,6 +10,7 @@ import {
   type Mode,
 } from '../dsp/compress';
 import { fitError, suggestedPreamp } from '../dsp/response';
+import { VOICING_IDS, type Voicing } from '../dsp/voicing';
 import { useDict } from '../lib/context';
 import type { Job } from '../lib/useCompression';
 import { EqChart, formatDb, formatHz, type Series } from './EqChart';
@@ -25,6 +26,11 @@ interface Props {
   onSource: (source: Source) => void;
   text: string;
   onText: (text: string) => void;
+  parsed: ParsedApo;
+  voicing: Voicing;
+  onEditVoicing: () => void;
+  /** The chosen corrections with the voicing on top. Empty when there is nothing to fit. */
+  bands: readonly Band[];
   options: CompressOptions;
   onOptions: (options: CompressOptions) => void;
   job: Job | null;
@@ -48,19 +54,15 @@ Filter 9: ON PK Fc 8000 Hz Gain -4.0 dB Q 4.00
 Filter 10: ON PK Fc 10000 Hz Gain 2.0 dB Q 2.00
 `;
 
-const NONE: Band[] = [];
-
 /** The same digits as the exported text, with a typographic sign. */
 const signed = (gain: number): string =>
   `${gain < 0 ? '−' : '+'}${formatGain(Math.abs(gain))}`;
 
 export function CompressStage(props: Props) {
-  const { tuned, source, onSource, text, onText, options, onOptions, job, onRun } = props;
+  const { tuned, source, onSource, text, onText, parsed, voicing } = props;
+  const { onEditVoicing, bands, options, onOptions, job, onRun } = props;
   const t = useDict();
-  const parsed = useMemo(() => parseApo(text), [text]);
-
-  const usable = source === 'tuned' ? tuned !== null : parsed.bands.length > 0 && !parsed.issues.length;
-  const bands = usable ? (source === 'tuned' ? tuned! : parsed.bands) : NONE;
+  const usable = bands.length > 0;
   const key = useMemo(() => bandsKey(bands), [bands]);
   const current = usable && job?.key === key ? job : null;
 
@@ -70,6 +72,9 @@ export function CompressStage(props: Props) {
     if (current) onRun(bands, next);
   };
 
+  const voicingText = VOICING_IDS.filter((id) => voicing[id] !== 0)
+    .map((id) => `${t.voicing.controls[id].name} ${formatDb(voicing[id])}`)
+    .join(' · ');
   const running = current?.status === 'running';
 
   return (
@@ -122,6 +127,16 @@ export function CompressStage(props: Props) {
               <Issues issues={parsed.issues} />
             </div>
           )}
+
+          <div className="voicing-note">
+            <span>
+              {t.compress.voicing}
+              <small>{voicingText || t.compress.noVoicing}</small>
+            </span>
+            <button type="button" className="link" onClick={onEditVoicing}>
+              {t.compress.editVoicing}
+            </button>
+          </div>
 
           <div className="field">
             <span id="bands-label">{t.compress.bands}</span>

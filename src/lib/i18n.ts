@@ -1,5 +1,6 @@
 import type { IssueCode } from '../dsp/apo';
 import type { Mode } from '../dsp/compress';
+import type { VoicingId } from '../dsp/voicing';
 import type { AnnotationError, MarkerType } from './annotations';
 import type { Region } from './freq';
 import type { Lang } from './prefs';
@@ -7,7 +8,7 @@ import type { Lang } from './prefs';
 export interface Dict {
   title: string;
   tagline: string;
-  steps: { label: string; sweep: string; tune: string; compress: string };
+  steps: { label: string; sweep: string; tune: string; voicing: string; compress: string };
   theme: { toDark: string; toLight: string };
   otherLang: { label: string; aria: string };
   help: string;
@@ -59,9 +60,18 @@ export interface Dict {
     resultsIntro: (passes: number) => string;
     again: string;
     back: string;
+    voicing: string;
     compress: (count: number) => string;
-    options: string;
     guide: { title: string; steps: string[]; start: string };
+  };
+  voicing: {
+    title: string;
+    intro: string;
+    controls: Record<VoicingId, { name: string; hint: string; low: string; high: string }>;
+    reset: string;
+    base: Record<'tuned' | 'paste' | 'flat', (bands: number) => string>;
+    blocked: string;
+    options: string;
   };
   compress: {
     title: string;
@@ -70,6 +80,9 @@ export interface Dict {
     fromTune: string;
     fromText: string;
     noTune: string;
+    voicing: string;
+    noVoicing: string;
+    editVoicing: string;
     textLabel: string;
     example: string;
     clear: string;
@@ -111,6 +124,8 @@ export interface Dict {
     original: string;
     compressed: string;
     tuned: string;
+    before: string;
+    voiced: string;
     label: string;
   };
   export: { title: string; copy: string; copied: string; copyFailed: string; download: string };
@@ -120,7 +135,7 @@ export interface Dict {
 const en: Dict = {
   title: 'SweepEQ: tune headphones by ear',
   tagline: 'Headphone EQ by ear',
-  steps: { label: 'Steps', sweep: 'Sweep', tune: 'Tune', compress: 'Compress' },
+  steps: { label: 'Steps', sweep: 'Sweep', tune: 'Tune', voicing: 'Voicing', compress: 'Compress' },
   theme: { toDark: 'Switch to dark theme', toLight: 'Switch to light theme' },
   otherLang: { label: '中文', aria: '切换到中文' },
   help: 'How it works',
@@ -194,8 +209,8 @@ const en: Dict = {
       passes === 1 ? 'From one pass. A second pass evens out guesses.' : `Average of ${passes} passes.`,
     again: 'Do another pass',
     back: 'Back to the result',
+    voicing: 'Adjust the voicing',
     compress: (count) => `Compress to ${count} bands`,
-    options: 'Compression options',
     guide: {
       title: 'Set gains without looking',
       steps: [
@@ -207,6 +222,24 @@ const en: Dict = {
       start: 'Start',
     },
   },
+  voicing: {
+    title: 'Shape it to your taste',
+    intro: 'These sliders sit on top of your corrections. Leave them in the middle to change nothing.',
+    controls: {
+      warmth: { name: 'Temperature', hint: 'Tilts the whole curve around 1 kHz.', low: 'Cooler', high: 'Warmer' },
+      bass: { name: 'Bass', hint: 'Raises or lowers everything below about 100 Hz.', low: 'Less', high: 'More' },
+      treble: { name: 'Treble', hint: 'Raises or lowers everything above about 8 kHz.', low: 'Darker', high: 'Brighter' },
+      stage: { name: 'Soundstage', hint: 'Moves voices closer or further back, between 1 and 2 kHz.', low: 'Closer', high: 'Wider' },
+    },
+    reset: 'Reset',
+    base: {
+      tuned: (bands) => `On top of your listening test with ${bands} ${bands === 1 ? 'band' : 'bands'}.`,
+      paste: (bands) => `On top of your pasted EQ with ${bands} ${bands === 1 ? 'band' : 'bands'}.`,
+      flat: () => 'No corrections yet, so this starts from a flat curve.',
+    },
+    blocked: 'Some lines of the pasted text need fixing first. You find them in the last step.',
+    options: 'Compression options',
+  },
   compress: {
     title: 'Fit it into fewer bands',
     intro: 'Keep the sound of a long EQ on a device with only a few filter slots.',
@@ -214,6 +247,9 @@ const en: Dict = {
     fromTune: 'Listening test',
     fromText: 'Paste text',
     noTune: 'Finish a listening test first, or paste your EQ as text.',
+    voicing: 'Voicing',
+    noVoicing: 'none',
+    editVoicing: 'Change',
     textLabel: 'Equalizer APO text',
     example: 'Load synthetic example',
     clear: 'Clear',
@@ -254,7 +290,7 @@ const en: Dict = {
     worst: 'Largest difference',
     at: (freq) => `at ${freq}`,
     preamp: 'Suggested preamp',
-    wasPreamp: (db) => `${db} dB for the original`,
+    wasPreamp: (db) => `${db} dB before compression`,
     range: 'Differences are measured from 100 Hz to 10 kHz.',
     unchanged: 'This EQ already fits, so the bands stay as they are.',
     flat: 'This curve is flat. There is nothing to correct.',
@@ -266,9 +302,11 @@ const en: Dict = {
   chart: {
     show: 'Curves shown',
     both: 'Both',
-    original: 'Original',
+    original: 'Uncompressed',
     compressed: 'Compressed',
     tuned: 'Your EQ',
+    before: 'Without voicing',
+    voiced: 'With voicing',
     label: 'EQ curve in dB from 20 Hz to 20 kHz. Use the left and right arrow keys to read values.',
   },
   export: {
@@ -284,7 +322,7 @@ const en: Dict = {
 const zh: Dict = {
   title: 'SweepEQ：凭耳朵调耳机',
   tagline: '凭耳朵调耳机 EQ',
-  steps: { label: '步骤', sweep: '扫频', tune: '调增益', compress: '压缩' },
+  steps: { label: '步骤', sweep: '扫频', tune: '调增益', voicing: '调风格', compress: '压缩' },
   theme: { toDark: '切换到深色', toLight: '切换到浅色' },
   otherLang: { label: 'EN', aria: 'Switch to English' },
   help: '使用说明',
@@ -358,8 +396,8 @@ const zh: Dict = {
       passes === 1 ? '目前只测了一轮，再测一轮取平均会更稳。' : `${passes} 轮的平均值。`,
     again: '再测一轮',
     back: '返回结果',
+    voicing: '下一步：调风格',
     compress: (count) => `压缩成 ${count} 段`,
-    options: '压缩选项',
     guide: {
       title: '不看数值，只靠听',
       steps: [
@@ -371,6 +409,24 @@ const zh: Dict = {
       start: '开始',
     },
   },
+  voicing: {
+    title: '调成你喜欢的风格',
+    intro: '这些滑块叠加在前面的修正之上，停在中间就不会改变任何东西。',
+    controls: {
+      warmth: { name: '冷暖', hint: '以 1 kHz 为支点，倾斜整条曲线。', low: '偏冷', high: '偏暖' },
+      bass: { name: '低音', hint: '整体升降约 100 Hz 以下的部分。', low: '少', high: '多' },
+      treble: { name: '高音', hint: '整体升降约 8 kHz 以上的部分。', low: '暗', high: '亮' },
+      stage: { name: '声场', hint: '调整 1 到 2 kHz，让人声靠近或退后。', low: '贴近', high: '宽阔' },
+    },
+    reset: '全部归零',
+    base: {
+      tuned: (bands) => `叠加在听音测试的 ${bands} 段结果上。`,
+      paste: (bands) => `叠加在粘贴的 ${bands} 段 EQ 上。`,
+      flat: () => '还没有修正，目前从平直曲线开始。',
+    },
+    blocked: '粘贴的文本里有几行需要先修改，请到最后一步查看。',
+    options: '压缩选项',
+  },
   compress: {
     title: '压缩成更少的段数',
     intro: '设备只有几个滤波器位置时，也能尽量保留原来的声音。',
@@ -378,6 +434,9 @@ const zh: Dict = {
     fromTune: '听音结果',
     fromText: '粘贴文本',
     noTune: '请先完成听音测试，或者直接粘贴 EQ 文本。',
+    voicing: '风格',
+    noVoicing: '未调整',
+    editVoicing: '修改',
     textLabel: 'Equalizer APO 文本',
     example: '载入模拟示例',
     clear: '清空',
@@ -417,7 +476,7 @@ const zh: Dict = {
     worst: '最大差异',
     at: (freq) => `位于 ${freq}`,
     preamp: '建议前级增益',
-    wasPreamp: (db) => `原曲线需要 ${db} dB`,
+    wasPreamp: (db) => `压缩前需要 ${db} dB`,
     range: '差异在 100 Hz 到 10 kHz 之间计算。',
     unchanged: '这组 EQ 已经符合要求，各段保持不变。',
     flat: '这条曲线是平的，没有需要修正的地方。',
@@ -429,9 +488,11 @@ const zh: Dict = {
   chart: {
     show: '显示的曲线',
     both: '两条',
-    original: '原始',
+    original: '压缩前',
     compressed: '压缩后',
     tuned: '你的 EQ',
+    before: '调整前',
+    voiced: '调整后',
     label: '20 Hz 到 20 kHz 的 EQ 曲线，单位 dB。可用左右方向键读取数值。',
   },
   export: {

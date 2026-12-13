@@ -5,17 +5,22 @@ import { CompressStage, type Source } from './components/CompressStage';
 import { GuideDialog } from './components/GuideDialog';
 import { SweepStage } from './components/SweepStage';
 import { TuneStage } from './components/TuneStage';
+import { VoicingStage } from './components/VoicingStage';
+import { parseApo } from './dsp/apo';
 import type { Band } from './dsp/bands';
 import { DEFAULT_OPTIONS } from './dsp/compress';
+import { NEUTRAL, voicingBands } from './dsp/voicing';
 import { buildTargets, type AnnotationError, type Marker, type Target } from './lib/annotations';
 import { AudioControlsContext, DictContext } from './lib/context';
 import { DICTS } from './lib/i18n';
 import { initialLang, initialTheme, readPref, writePref, type Lang, type Theme } from './lib/prefs';
 import { useCompression } from './lib/useCompression';
 
-const STAGES = ['sweep', 'tune', 'compress'] as const;
+const STAGES = ['sweep', 'tune', 'voicing', 'compress'] as const;
 type Stage = (typeof STAGES)[number];
 type Guide = 'sweep' | 'tune';
+
+const NONE: Band[] = [];
 
 const targetsKey = (targets: readonly Target[]) => targets.map((t) => `${t.freq},${t.q}`).join(';');
 
@@ -36,6 +41,12 @@ export function App({ createEngine = () => new AudioEngine() }: { createEngine?:
   const [text, setText] = useState('');
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const { job, run } = useCompression();
+  const [voicing, setVoicing] = useState(NEUTRAL);
+
+  const parsed = useMemo(() => parseApo(text), [text]);
+  const base = source === 'tuned' ? (tuned ?? NONE) : parsed.issues.length ? null : parsed.bands;
+  const extra = useMemo(() => voicingBands(voicing), [voicing]);
+  const voiced = useMemo(() => [...(base ?? []), ...extra], [base, extra]);
 
   const t = DICTS[lang];
 
@@ -107,10 +118,10 @@ export function App({ createEngine = () => new AudioEngine() }: { createEngine?:
     setSweepError(null);
   };
 
-  const compressTuned = (bands: Band[], start: boolean) => {
+  const leaveTune = (next: Stage) => {
     setSource('tuned');
-    if (start) run(bands, options);
-    show('compress');
+    if (next === 'compress' && tuned) run([...tuned, ...extra], options);
+    show(next);
   };
 
   const toggleTheme = () => {
@@ -191,9 +202,24 @@ export function App({ createEngine = () => new AudioEngine() }: { createEngine?:
                   setTuned(bands);
                   setSource('tuned');
                 }}
-                onCompress={compressTuned}
+                onVoicing={() => leaveTune('voicing')}
+                onCompress={() => leaveTune('compress')}
                 onSweep={() => show('sweep')}
                 onHelp={() => openGuide('tune')}
+              />
+            </section>
+            <section hidden={stage !== 'voicing'}>
+              <VoicingStage
+                source={source}
+                base={base}
+                voiced={voiced}
+                voicing={voicing}
+                onVoicing={setVoicing}
+                bandCount={options.count}
+                onCompress={(start) => {
+                  if (start) run(voiced, options);
+                  show('compress');
+                }}
               />
             </section>
             <section hidden={stage !== 'compress'}>
@@ -203,6 +229,10 @@ export function App({ createEngine = () => new AudioEngine() }: { createEngine?:
                 onSource={setSource}
                 text={text}
                 onText={setText}
+                parsed={parsed}
+                voicing={voicing}
+                onEditVoicing={() => show('voicing')}
+                bands={base ? voiced : NONE}
                 options={options}
                 onOptions={setOptions}
                 job={job}
