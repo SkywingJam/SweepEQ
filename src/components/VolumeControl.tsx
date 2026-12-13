@@ -43,8 +43,12 @@ export function VolumeControl({ compact }: { compact?: boolean }) {
 }
 
 export function AudioNotice() {
-  const t = useDict();
   const { failed, mode } = useAudio();
+  return <PlaybackNotice failed={failed} sounding={mode !== 'idle'} />;
+}
+
+export function PlaybackNotice({ failed, sounding }: { failed: boolean; sounding: boolean }) {
+  const t = useDict();
   if (failed) {
     return (
       <p className="notice error" role="alert">
@@ -54,5 +58,5 @@ export function AudioNotice() {
     );
   }
   const isApplePhone = /iPhone|iPad/.test(navigator.userAgent);
-  return isApplePhone && mode !== 'idle' ? <p className="hint">{t.silentHint}</p> : null;
+  return isApplePhone && sounding ? <p className="hint">{t.silentHint}</p> : null;
 }

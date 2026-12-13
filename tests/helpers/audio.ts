@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { AudioEngine } from '../../src/audio/engine';
+import { MusicPlayer } from '../../src/audio/player';
 
 type ParamEvent = [kind: 'set' | 'ramp' | 'target' | 'cancel', value: number, time: number];
 
@@ -34,6 +35,7 @@ export class FakeNode {
   buffer: unknown = null;
   stops: number[] = [];
   started = false;
+  offset = 0;
   onended: (() => void) | null = null;
   kind: string;
   constructor(kind: string) {
@@ -46,8 +48,9 @@ export class FakeNode {
   disconnect() {
     this.outputs = [];
   }
-  start() {
+  start(_when = 0, offset = 0) {
     this.started = true;
+    this.offset = offset;
   }
   stop(time: number) {
     if (!this.started) throw new DOMException('Call start before stop', 'InvalidStateError');
@@ -81,6 +84,7 @@ export class FakeContext {
   createOscillator = () => this.make('oscillator');
   createBufferSource = () => this.make('buffer');
   createBiquadFilter = () => this.make('filter');
+  createIIRFilter = () => this.make('iir');
   createWaveShaper = () => this.make('shaper');
   createBuffer = () => ({ copyToChannel: () => {} });
   of = (kind: string) => this.nodes.filter((n) => n.kind === kind);
@@ -98,4 +102,31 @@ export function fakeEngine() {
     return ctx as unknown as AudioContext;
   });
   return { engine, contexts };
+}
+
+/** Every decoded file is this much quiet noise, whatever its bytes are. */
+export const FILE_SECONDS = 40;
+
+export function fakePlayer() {
+  const contexts: FakeContext[] = [];
+  const player = new MusicPlayer(() => {
+    const ctx = new FakeContext();
+    contexts.push(ctx);
+    return Object.assign(ctx, {
+      decodeAudioData: async (data: ArrayBuffer) => {
+        if (!data.byteLength) throw new DOMException('Unable to decode', 'EncodingError');
+        const samples = Float32Array.from({ length: FILE_SECONDS * ctx.sampleRate }, (_, i) =>
+          0.2 * Math.sin(i * 0.31) + 0.1 * Math.sin(i * 0.013),
+        );
+        return {
+          numberOfChannels: 1,
+          length: samples.length,
+          sampleRate: ctx.sampleRate,
+          duration: FILE_SECONDS,
+          getChannelData: () => samples,
+        };
+      },
+    }) as unknown as AudioContext;
+  });
+  return { player, contexts };
 }

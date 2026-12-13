@@ -4,7 +4,10 @@ import type { VoicingId } from '../dsp/voicing';
 import type { AnnotationError, MarkerType } from './annotations';
 import type { Region } from './freq';
 import type { Lang } from './prefs';
+import type { TestKind } from './blindtest';
 import type { Tool } from './route';
+import { MAX_SECTION, type TrackError } from './useTrack';
+import type { VersionId } from './versions';
 
 export interface Dict {
   title: string;
@@ -122,6 +125,78 @@ export interface Dict {
     kept: string;
     columns: { type: string; freq: string; gain: string; q: string };
   };
+  listen: {
+    title: string;
+    intro: string;
+    choose: string;
+    demo: string;
+    local: string;
+    reading: string;
+    demoName: string;
+    replace: string;
+    remove: string;
+    errors: Record<TrackError, string>;
+    section: string;
+    from: string;
+    to: string;
+    seconds: (n: string) => string;
+    sectionHint: string;
+    pause: string;
+    restart: string;
+    source: string;
+    version: string;
+    versions: Record<VersionId, string>;
+    bands: (n: number) => string;
+    missing: {
+      corrected: string;
+      blocked: string;
+      voiced: string;
+      compressed: string;
+      sweep: string;
+      paste: string;
+      voicing: string;
+    };
+    measuring: string;
+    matched: (lufs: string, peak: string) => string;
+    tooQuiet: string;
+    measureFailed: string;
+    how: string;
+    limits: string[];
+    test: {
+      title: string;
+      kind: string;
+      kinds: Record<TestKind, { name: string; hint: string }>;
+      first: string;
+      second: string;
+      trials: string;
+      needed: (right: number, trials: number) => string;
+      code: string;
+      codeHint: string;
+      codeBad: string;
+      start: string;
+      wait: string;
+      trial: (current: number, total: number) => string;
+      ask: Record<TestKind, string>;
+      play: string;
+      same: (slot: string) => string;
+      prefer: (slot: string) => string;
+      none: string;
+      listenFirst: Record<TestKind, string>;
+      stop: string;
+      right: (right: number, total: number) => string;
+      votes: string;
+      chance: (percent: string) => string;
+      chanceAb: (percent: string) => string;
+      verdict: Record<TestKind, { clear: string; unclear: string }>;
+      stopped: (done: number, planned: number) => string;
+      columns: { was: (slot: string) => string; said: string; preferred: string };
+      correct: string;
+      wrong: string;
+      again: string;
+      repeat: string;
+      close: string;
+    };
+  };
   chart: {
     show: string;
     both: string;
@@ -199,6 +274,7 @@ const en: Dict = {
     tune: { name: 'Tune', desc: 'Set each gain by listening blind' },
     voicing: { name: 'Voicing', desc: 'Warmth, bass, treble, soundstage' },
     compress: { name: 'Compress', desc: 'Fit an EQ into fewer bands' },
+    listen: { name: 'Listen', desc: 'Compare with your own music, also blind' },
   },
   theme: { toDark: 'Switch to dark theme', toLight: 'Switch to light theme' },
   otherLang: { label: '中文', aria: '切换到中文' },
@@ -348,6 +424,100 @@ const en: Dict = {
     kept: 'kept',
     columns: { type: 'Type', freq: 'Frequency', gain: 'Gain', q: 'Q' },
   },
+  listen: {
+    title: 'Compare with your own music',
+    intro: 'Loop a part of a song and switch between versions while it plays. All of them are brought to the same loudness.',
+    choose: 'Choose a music file',
+    demo: 'Use a synthetic clip',
+    local: 'The file is only read into memory. It is not uploaded and not saved, and it is gone when you close the page.',
+    reading: 'Reading the file…',
+    demoName: 'Synthetic clip',
+    replace: 'Replace',
+    remove: 'Remove',
+    errors: {
+      size: 'This file is larger than 200 MB. Pick a single song.',
+      unreadable: 'The browser cannot read this file as audio. Try MP3, M4A, WAV or FLAC.',
+      short: 'This file is shorter than one second.',
+      long: 'This file is longer than 20 minutes. Pick a single song.',
+    },
+    section: 'Looped section',
+    from: 'Start',
+    to: 'End',
+    seconds: (n) => `${n} s`,
+    sectionHint: `Loops from 1 second to ${MAX_SECTION / 60} minutes. Tap the waveform to move the section there.`,
+    pause: 'Pause',
+    restart: 'Restart',
+    source: 'Correction from',
+    version: 'Version',
+    versions: { original: 'Original', corrected: 'Corrected', voiced: 'With voicing', compressed: 'Compressed' },
+    bands: (n) => `${n} ${n === 1 ? 'band' : 'bands'}`,
+    missing: {
+      corrected: 'No correction to compare yet.',
+      blocked: 'Some lines of the pasted EQ need fixing first.',
+      voiced: 'The voicing is centred, so it changes nothing.',
+      compressed: 'Not compressed yet.',
+      sweep: 'Do a listening test',
+      paste: 'Paste an EQ',
+      voicing: 'Adjust the voicing',
+    },
+    measuring: 'Matching the loudness…',
+    matched: (lufs, peak) => `Matched at ${lufs} LUFS. Highest peak ${peak} dBFS before the volume control.`,
+    tooQuiet: 'This section is too quiet to measure, so the versions are not matched.',
+    measureFailed: 'The loudness could not be measured.',
+    how: 'How the matching works, and what it cannot do',
+    limits: [
+      'Each version of the section is measured with the integrated loudness of ITU-R BS.1770, then set to one shared value that is never above the original. No limiter is used.',
+      'The shared value leaves every version at least 1 dB below full scale, peaks between samples included. A strong boost therefore makes all versions quieter.',
+      'The measurement is an average for typical listeners. It knows nothing about your ears, your headphones or your volume. At low volume the ear hears less bass than it assumes, so a version with more bass can still seem louder or quieter.',
+      'It is one number for the whole section. Single moments can still differ, above all when the music changes a lot. Pick an even section and match again for another one.',
+    ],
+    test: {
+      title: 'Blind test',
+      kind: 'Question',
+      kinds: {
+        abx: { name: 'Can I hear it? (ABX)', hint: 'X is secretly A or B. Say which one, several times in a row.' },
+        ab: { name: 'Which do I prefer? (A/B)', hint: 'Both versions are hidden and swapped at random. Pick the one you like better.' },
+      },
+      first: 'First version',
+      second: 'Second version',
+      trials: 'Trials',
+      needed: (right, trials) => `At least ${right} of ${trials} right answers would be hard to reach by guessing.`,
+      code: 'Order code',
+      codeHint: 'Optional. Leave it empty for a new random order.',
+      codeBad: 'The code has up to eight characters, 0 to 9 and A to F.',
+      start: 'Start blind test',
+      wait: 'This needs two versions to compare. Make a correction or adjust the voicing first.',
+      trial: (current, total) => `Trial ${current} of ${total}`,
+      ask: { abx: 'Is X the same as A or as B?', ab: 'Which one do you prefer?' },
+      play: 'Hear',
+      same: (slot) => `X is ${slot}`,
+      prefer: (slot) => `Prefer ${slot}`,
+      none: 'No preference',
+      listenFirst: { abx: 'Play X before you answer.', ab: 'Play both before you answer.' },
+      stop: 'Stop the test',
+      right: (right, total) => `${right} of ${total} right`,
+      votes: 'No preference',
+      chance: (percent) => `Guessing does at least this well ${percent} of the time.`,
+      chanceAb: (percent) => `Without any real preference, a result at least this one-sided happens ${percent} of the time.`,
+      verdict: {
+        abx: {
+          clear: 'You most likely heard a difference.',
+          unclear: 'This run does not show that you heard a difference. It does not prove that there is none.',
+        },
+        ab: {
+          clear: 'You preferred one version more often than chance would explain.',
+          unclear: 'This run shows no clear preference.',
+        },
+      },
+      stopped: (done, planned) => `Stopped after ${done} of ${planned} trials, so there is no conclusion.`,
+      columns: { was: (slot) => `${slot} was`, said: 'You said', preferred: 'You preferred' },
+      correct: 'right',
+      wrong: 'wrong',
+      again: 'New random run',
+      repeat: 'Same order again',
+      close: 'Close',
+    },
+  },
   chart: {
     show: 'Curves shown',
     both: 'Both',
@@ -472,6 +642,7 @@ const zh: Dict = {
     tune: { name: '调增益', desc: '盲听决定每处减多少' },
     voicing: { name: '调风格', desc: '冷暖、低音、高音、声场' },
     compress: { name: '压缩', desc: '把 EQ 压进更少的段数' },
+    listen: { name: '试听', desc: '用自己的音乐对比，也能盲听' },
   },
   theme: { toDark: '切换到深色', toLight: '切换到浅色' },
   otherLang: { label: 'EN', aria: 'Switch to English' },
@@ -619,6 +790,100 @@ const zh: Dict = {
     otherShelf: '其余的架式滤波器改用峰值滤波器近似，请留意曲线两端。',
     kept: '保留',
     columns: { type: '类型', freq: '频率', gain: '增益', q: 'Q' },
+  },
+  listen: {
+    title: '用自己的音乐对比',
+    intro: '循环播放歌曲中的一段，边听边切换版本。各版本会自动调到同样的响度。',
+    choose: '选择音乐文件',
+    demo: '用合成片段试试',
+    local: '文件只读进内存，不上传、不保存，关掉页面就没了。',
+    reading: '正在读取文件…',
+    demoName: '合成片段',
+    replace: '换一首',
+    remove: '移除',
+    errors: {
+      size: '文件超过 200 MB，请选单首歌曲。',
+      unreadable: '浏览器无法把这个文件当作音频读取。请试试 MP3、M4A、WAV 或 FLAC。',
+      short: '音频不到 1 秒。',
+      long: '音频超过 20 分钟，请选单首歌曲。',
+    },
+    section: '循环的片段',
+    from: '起点',
+    to: '终点',
+    seconds: (n) => `${n} 秒`,
+    sectionHint: `片段可以是 1 秒到 ${MAX_SECTION / 60} 分钟。点一下波形，片段会移到那里。`,
+    pause: '暂停',
+    restart: '从头播放',
+    source: '修正来自',
+    version: '版本',
+    versions: { original: '原始', corrected: '修正后', voiced: '调风格后', compressed: '压缩后' },
+    bands: (n) => `${n} 段`,
+    missing: {
+      corrected: '还没有可以对比的修正。',
+      blocked: '粘贴的 EQ 里有几行需要先修改。',
+      voiced: '风格停在中间，没有改变声音。',
+      compressed: '还没有压缩。',
+      sweep: '去做听音测试',
+      paste: '粘贴 EQ',
+      voicing: '去调风格',
+    },
+    measuring: '正在匹配响度…',
+    matched: (lufs, peak) => `已匹配到 ${lufs} LUFS。音量控制之前，最高峰值 ${peak} dBFS。`,
+    tooQuiet: '这一段太安静，测不出响度，各版本没有匹配。',
+    measureFailed: '没能测出响度。',
+    how: '响度是怎么匹配的，有哪些做不到',
+    limits: [
+      '按 ITU-R BS.1770 的综合响度测量这一段的每个版本，再统一调到同一个数值。这个数值不会高于原始版本，也不用限幅器。',
+      '这个数值保证每个版本离满刻度至少 1 dB，采样点之间的峰值也算在内。所以 EQ 提升得多时，所有版本都会变轻。',
+      '测量用的是一般听众的平均模型，不了解你的耳朵、耳机和音量。小音量时人耳对低音更不敏感，所以低音多的版本听起来仍可能偏响或偏轻。',
+      '整段只有一个响度值，某些瞬间仍可能有差别，音乐起伏大时更明显。请尽量选平稳的片段；换片段后会重新匹配。',
+    ],
+    test: {
+      title: '盲听测试',
+      kind: '想知道什么',
+      kinds: {
+        abx: { name: '能不能听出区别（ABX）', hint: 'X 暗中是 A 或 B。连续多次判断它是哪一个。' },
+        ab: { name: '更喜欢哪个（A/B）', hint: '两个版本都不显示名字，每次随机交换。选更喜欢的那个。' },
+      },
+      first: '第一个版本',
+      second: '第二个版本',
+      trials: '次数',
+      needed: (right, trials) => `${trials} 次里至少答对 ${right} 次，才不太可能是猜的。`,
+      code: '顺序码',
+      codeHint: '可以不填，不填就用新的随机顺序。',
+      codeBad: '顺序码最多 8 位，只含 0 到 9 和 A 到 F。',
+      start: '开始盲听',
+      wait: '需要两个版本才能比较。请先做出修正，或者调一下风格。',
+      trial: (current, total) => `第 ${current} 次，共 ${total} 次`,
+      ask: { abx: 'X 和 A 一样，还是和 B 一样？', ab: '你更喜欢哪一个？' },
+      play: '听',
+      same: (slot) => `X 是 ${slot}`,
+      prefer: (slot) => `更喜欢 ${slot}`,
+      none: '没有偏好',
+      listenFirst: { abx: '先听过 X 再回答。', ab: '两个都听过再回答。' },
+      stop: '结束测试',
+      right: (right, total) => `${total} 次里答对 ${right} 次`,
+      votes: '没有偏好',
+      chance: (percent) => `全靠猜，也有 ${percent} 的机会达到这个成绩。`,
+      chanceAb: (percent) => `即使没有真正的偏好，也有 ${percent} 的机会出现这么偏向一边的结果。`,
+      verdict: {
+        abx: {
+          clear: '你很可能听出了区别。',
+          unclear: '这一轮没能证明你听出了区别，但也不代表两者没有区别。',
+        },
+        ab: {
+          clear: '你选其中一个版本的次数，明显多于碰巧。',
+          unclear: '这一轮看不出明显的偏好。',
+        },
+      },
+      stopped: (done, planned) => `计划 ${planned} 次，做了 ${done} 次就结束了，所以不下结论。`,
+      columns: { was: (slot) => `${slot} 其实是`, said: '你的回答', preferred: '你更喜欢' },
+      correct: '对',
+      wrong: '错',
+      again: '换随机顺序再测',
+      repeat: '按同样顺序再测',
+      close: '关闭',
+    },
   },
   chart: {
     show: '显示的曲线',

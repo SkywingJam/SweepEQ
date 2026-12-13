@@ -1,4 +1,4 @@
-import { AudioWaveform, ChevronRight, Ear, Minimize2, SlidersHorizontal } from 'lucide-react';
+import { AudioWaveform, ChevronRight, Ear, Headphones, Minimize2, SlidersHorizontal } from 'lucide-react';
 import { useDict } from '../lib/context';
 import { TOOLS, type Tool } from '../lib/route';
 import type { AppState } from '../lib/state';
@@ -9,6 +9,7 @@ const ICONS: Record<Tool, typeof Ear> = {
   tune: Ear,
   voicing: SlidersHorizontal,
   compress: Minimize2,
+  listen: Headphones,
 };
 
 export function Home({ app }: { app: AppState }) {

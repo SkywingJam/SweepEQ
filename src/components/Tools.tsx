@@ -3,13 +3,14 @@ import { TOOL_STEP, TOOLS, type Tool } from '../lib/route';
 import type { AppState } from '../lib/state';
 import { Brand, Prefs } from './Bar';
 import { CompressStage } from './CompressStage';
+import { ListenStage } from './ListenStage';
 import { SweepStage } from './SweepStage';
 import { TuneStage } from './TuneStage';
 import { VoicingStage } from './VoicingStage';
 
 const NONE: never[] = [];
 
-/** The four tools, each on its own page, sharing their data with the guided flow. */
+/** The tools, each on its own page, sharing their data with the guided flow. */
 export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
   const t = useDict();
   const { go, engine } = app;
@@ -23,8 +24,9 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
     show('tune');
   };
 
+  const step = TOOL_STEP[tool];
   const guide = () => {
-    const step = TOOL_STEP[tool];
+    if (!step) return;
     go({ view: 'flow', step: step === 'tuneIntro' && !app.markers.length ? 'listen' : step });
   };
 
@@ -51,9 +53,11 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
           ))}
         </nav>
         <Prefs>
-          <button type="button" className="text-btn" onClick={guide}>
-            {t.guide}
-          </button>
+          {step && (
+            <button type="button" className="text-btn" onClick={guide}>
+              {t.guide}
+            </button>
+          )}
         </Prefs>
       </header>
 
@@ -124,6 +128,7 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
             onRun={app.run}
           />
         )}
+        {tool === 'listen' && <ListenStage app={app} onTool={open} />}
       </main>
 
       <footer className="tool-foot">{t.privacy}</footer>

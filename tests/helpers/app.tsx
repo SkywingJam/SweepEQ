@@ -3,26 +3,31 @@ import { vi } from 'vitest';
 import { App } from '../../src/App';
 import { compress } from '../../src/dsp/compress';
 import type { WorkerReply, WorkerRequest } from '../../src/dsp/compress.worker';
-import { fakeEngine } from './audio';
+import { measure } from '../../src/dsp/loudness';
+import type { LoudnessReply, LoudnessRequest } from '../../src/dsp/loudness.worker';
+import { fakeEngine, fakePlayer } from './audio';
 
-/** Runs the real fit in place of the browser's worker. */
+/** Runs the real fit or measurement in place of the browser's worker. */
 export class FakeWorker {
   static mode: 'work' | 'crash' | 'hang' = 'work';
   static created = 0;
   static terminated = 0;
-  onmessage: ((event: { data: WorkerReply }) => void) | null = null;
+  onmessage: ((event: { data: WorkerReply | LoudnessReply }) => void) | null = null;
   onerror: (() => void) | null = null;
   onmessageerror: (() => void) | null = null;
   private dead = false;
   constructor() {
     FakeWorker.created++;
   }
-  postMessage({ bands, options }: WorkerRequest) {
+  postMessage(request: WorkerRequest | LoudnessRequest) {
     const { mode } = FakeWorker;
     setTimeout(() => {
       if (this.dead || mode === 'hang') return;
       if (mode === 'crash') this.onerror?.();
-      else this.onmessage?.({ data: { ok: true, result: compress(bands, options) } });
+      else if ('channels' in request) {
+        const { channels, sampleRate, versions } = request;
+        this.onmessage?.({ data: { ok: true, result: measure(channels, sampleRate, versions) } });
+      } else this.onmessage?.({ data: { ok: true, result: compress(request.bands, request.options) } });
     });
   }
   terminate() {
@@ -44,8 +49,9 @@ export function setUp() {
 export function open(at = '') {
   history.replaceState(null, '', at ? `${location.pathname}${at}` : location.pathname);
   const { engine, contexts } = fakeEngine();
-  render(<App createEngine={() => engine} />);
-  return { engine, contexts };
+  const music = fakePlayer();
+  render(<App createEngine={() => engine} createPlayer={() => music.player} />);
+  return { engine, contexts, player: music.player, musicContexts: music.contexts };
 }
 
 /** Follows a hash change made outside the app, such as the back button. */

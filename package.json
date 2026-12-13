@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build && node scripts/check-dist.mjs",
+    "build:offline": "tsc --noEmit && vite build --config vite.offline.config.ts",
     "preview": "vite preview",
+    "verify:listen": "npm run build && npm run build:offline && node scripts/verify-listen.mjs",
     "check": "npm run test && npm run build"
   },
   "dependencies": {

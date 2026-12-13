@@ -14,7 +14,7 @@ export const FLOW_STEPS = [
 export type FlowStep = (typeof FLOW_STEPS)[number] | 'import';
 export const ALL_STEPS: readonly FlowStep[] = [...FLOW_STEPS, 'import'];
 
-export const TOOLS = ['sweep', 'tune', 'voicing', 'compress'] as const;
+export const TOOLS = ['sweep', 'tune', 'voicing', 'compress', 'listen'] as const;
 export type Tool = (typeof TOOLS)[number];
 
 export type Route =
@@ -34,8 +34,8 @@ export const IMPORT_PHASES: FlowStep[][] = [['import'], ['voicing', 'slots', 'do
 /** Steps that make sound. A new visit sets the volume before any of them. */
 export const NEEDS_VOLUME: readonly FlowStep[] = ['listen', 'mark', 'tuneIntro', 'tune'];
 
-/** Where the guide button of each tool leads. */
-export const TOOL_STEP: Record<Tool, FlowStep> = {
+/** Where the guide button of each tool leads. Listening to music is not a guided step. */
+export const TOOL_STEP: Partial<Record<Tool, FlowStep>> = {
   sweep: 'listen',
   tune: 'tuneIntro',
   voicing: 'voicing',
