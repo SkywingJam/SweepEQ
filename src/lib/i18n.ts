@@ -4,15 +4,21 @@ import type { VoicingId } from '../dsp/voicing';
 import type { AnnotationError, MarkerType } from './annotations';
 import type { Region } from './freq';
 import type { Lang } from './prefs';
+import type { Tool } from './route';
 
 export interface Dict {
   title: string;
   tagline: string;
-  steps: { label: string; sweep: string; tune: string; voicing: string; compress: string };
+  tools: { label: string } & Record<Tool, { name: string; desc: string }>;
   theme: { toDark: string; toLight: string };
   otherLang: { label: string; aria: string };
-  help: string;
-  close: string;
+  guide: string;
+  back: string;
+  exit: string;
+  next: string;
+  play: string;
+  stop: string;
+  undo: string;
   volume: string;
   volumeHint: string;
   audioFailed: string;
@@ -39,7 +45,6 @@ export interface Dict {
     errors: Record<AnnotationError, (n: number) => string>;
     next: string;
     skip: string;
-    guide: { title: string; steps: string[]; start: string };
   };
   tune: {
     title: string;
@@ -62,7 +67,6 @@ export interface Dict {
     back: string;
     voicing: string;
     compress: (count: number) => string;
-    guide: { title: string; steps: string[]; start: string };
   };
   voicing: {
     title: string;
@@ -129,17 +133,82 @@ export interface Dict {
     label: string;
   };
   export: { title: string; copy: string; copied: string; copyFailed: string; download: string };
+  home: {
+    title: string;
+    lead: string;
+    start: string;
+    resume: string;
+    existing: string;
+    clear: string;
+    saved: (parts: string[]) => string;
+    marks: (n: number) => string;
+    tuned: (n: number) => string;
+    text: (n: number) => string;
+    voicing: string;
+    tools: string;
+  };
+  flow: {
+    progress: string;
+    prep: { title: string; rows: { title: string; sub?: string }[] };
+    volume: { title: string; lead: string };
+    listen: { title: string; lead: string; hint: string };
+    mark: { title: string; lead: string; mark: string; key: string; none: string };
+    tuneIntro: { title: string; lead: string; rows: string[]; note: string; start: string };
+    tune: { title: string; lead: string; next: string; finish: string; count: (a: number, b: number) => string };
+    result: { title: string; lead: (passes: number) => string; again: string };
+    voicing: { title: string; lead: string };
+    slots: {
+      title: string;
+      lead: string;
+      limited: { title: string; sub: string };
+      unlimited: { title: string; sub: string };
+      have: (n: number) => string;
+      go: string;
+      busy: string;
+    };
+    done: {
+      title: string;
+      lead: string;
+      fitted: (from: number, to: number, rms: string) => string;
+      refitted: (to: number, rms: string) => string;
+      plain: (n: number) => string;
+      flat: string;
+      preamp: string;
+      copy: string;
+      toTools: string;
+      restart: string;
+    };
+    import: {
+      title: string;
+      lead: string;
+      label: string;
+      found: (n: number) => string;
+      empty: string;
+      issues: (n: number) => string;
+    };
+  };
   privacy: string;
 }
 
 const en: Dict = {
   title: 'SweepEQ: tune headphones by ear',
   tagline: 'Headphone EQ by ear',
-  steps: { label: 'Steps', sweep: 'Sweep', tune: 'Tune', voicing: 'Voicing', compress: 'Compress' },
+  tools: {
+    label: 'Tools',
+    sweep: { name: 'Sweep', desc: 'Find what sticks out' },
+    tune: { name: 'Tune', desc: 'Set each gain by listening blind' },
+    voicing: { name: 'Voicing', desc: 'Warmth, bass, treble, soundstage' },
+    compress: { name: 'Compress', desc: 'Fit an EQ into fewer bands' },
+  },
   theme: { toDark: 'Switch to dark theme', toLight: 'Switch to light theme' },
   otherLang: { label: '中文', aria: '切换到中文' },
-  help: 'How it works',
-  close: 'Close',
+  guide: 'Guide',
+  back: 'Back',
+  exit: 'Exit',
+  next: 'Continue',
+  play: 'Play',
+  stop: 'Stop',
+  undo: 'Undo',
   volume: 'Volume',
   volumeHint: 'Starts low. Raise it slowly.',
   audioFailed: 'The browser could not start audio. Check the output device, then press play again.',
@@ -178,16 +247,6 @@ const en: Dict = {
     },
     next: 'Set the gains',
     skip: 'I already have EQ settings',
-    guide: {
-      title: 'Find peaks by ear',
-      steps: [
-        'Turn your system volume down and put your headphones on.',
-        'Play the sweep. Drag on the track to go back over a spot, or hold a single tone there.',
-        'Mark a peak where the tone jumps out. For a wider region, mark its start and end too.',
-        'Set the gains next. You can then fit everything into fewer bands.',
-      ],
-      start: 'Start',
-    },
   },
   tune: {
     title: 'Set each gain by ear',
@@ -211,16 +270,6 @@ const en: Dict = {
     back: 'Back to the result',
     voicing: 'Adjust the voicing',
     compress: (count) => `Compress to ${count} bands`,
-    guide: {
-      title: 'Set gains without looking',
-      steps: [
-        'You hear pink noise around one of your peaks. The order is random and the frequency stays hidden.',
-        'Move the slider right until you recognise the harsh sound.',
-        'Move it left until that sound just disappears into the noise.',
-        'Go to the next peak. Repeat the whole pass if you want an average.',
-      ],
-      start: 'Start',
-    },
   },
   voicing: {
     title: 'Shape it to your taste',
@@ -231,7 +280,7 @@ const en: Dict = {
       treble: { name: 'Treble', hint: 'Raises or lowers everything above about 8 kHz.', low: 'Darker', high: 'Brighter' },
       stage: { name: 'Soundstage', hint: 'Moves voices closer or further back, between 1 and 2 kHz.', low: 'Closer', high: 'Wider' },
     },
-    reset: 'Reset',
+    reset: 'Reset all',
     base: {
       tuned: (bands) => `On top of your listening test with ${bands} ${bands === 1 ? 'band' : 'bands'}.`,
       paste: (bands) => `On top of your pasted EQ with ${bands} ${bands === 1 ? 'band' : 'bands'}.`,
@@ -316,17 +365,123 @@ const en: Dict = {
     copyFailed: 'Copy was blocked. Select the text instead.',
     download: 'Download',
   },
-  privacy: 'Everything runs in this browser. Your marks and EQ settings are never uploaded or saved.',
+  home: {
+    title: 'Tune headphones by ear',
+    lead: 'Find the frequencies that sound harsh on your headphones and turn them into EQ settings. About 10 minutes.',
+    start: 'Start',
+    resume: 'Continue',
+    existing: 'Already have an EQ? Start from it',
+    clear: 'Clear saved data',
+    saved: (parts) => `Saved in this browser: ${parts.join(', ')}`,
+    marks: (n) => `${n} ${n === 1 ? 'mark' : 'marks'}`,
+    tuned: (n) => `${n}-band listening result`,
+    text: (n) => `${n}-band imported EQ`,
+    voicing: 'voicing',
+    tools: 'Or use a single tool',
+  },
+  flow: {
+    progress: 'Progress',
+    prep: {
+      title: 'Get your headphones ready',
+      rows: [
+        { title: 'Put on the headphones you want to tune' },
+        { title: 'Turn off EQ and sound effects', sub: 'In the system, your player and the headphone app. Spatial audio too.' },
+        { title: 'Find a quiet place' },
+      ],
+    },
+    volume: {
+      title: 'Set your usual listening volume',
+      lead: 'Play the noise and raise it slowly. Keep this volume from here on.',
+    },
+    listen: {
+      title: 'Listen through once',
+      lead: 'The pitch rises from low to high in 10 seconds. Notice where it suddenly gets loud or sharp.',
+      hint: 'Not hearing the two ends is normal.',
+    },
+    mark: {
+      title: 'Mark what sticks out',
+      lead: 'Press and hold the track to listen again. Tap a mark to hear it, or × to delete it.',
+      mark: 'Mark',
+      key: 'Space',
+      none: 'Nothing sticks out',
+    },
+    tuneIntro: {
+      title: 'Next, decide how much to cut',
+      lead: 'You will hear noise that contains one of your marks.',
+      rows: ['Drag right until you recognise the harsh sound', 'Drag left until you can just no longer hear it'],
+      note: 'Random order, no frequencies shown. Only your ears.',
+      start: 'Start',
+    },
+    tune: {
+      title: 'Make the harshness just disappear',
+      lead: 'Right to recognise it, then left until it is gone.',
+      next: 'Next',
+      finish: 'Done',
+      count: (a, b) => `${a} / ${b}`,
+    },
+    result: {
+      title: 'This is your correction',
+      lead: (n) => (n === 1 ? 'From one pass. A second pass makes it steadier.' : `Average of ${n} passes.`),
+      again: 'Do another pass',
+    },
+    voicing: {
+      title: 'Adjust to taste',
+      lead: 'Optional. If unsure, leave everything centred and continue.',
+    },
+    slots: {
+      title: 'How many bands does your EQ have?',
+      lead: 'Many headphone apps and players only have 5 or 10.',
+      limited: { title: 'A fixed number', sub: 'Headphone apps, players, DACs' },
+      unlimited: { title: 'No limit', sub: 'Equalizer APO, Peace and similar on a computer' },
+      have: (n) => `Your correction has ${n} ${n === 1 ? 'band' : 'bands'} right now.`,
+      go: 'Get my settings',
+      busy: 'Fitting…',
+    },
+    done: {
+      title: 'Your EQ settings',
+      lead: 'Enter them into your EQ, or copy and import.',
+      fitted: (from, to, rms) => `Fitted from ${from} bands into ${to}. Average difference ${rms} dB.`,
+      refitted: (to, rms) =>
+        `Refitted into ${to} ${to === 1 ? 'band' : 'bands'} that each stay within ±6 dB. Average difference ${rms} dB.`,
+      plain: (n) => `${n} ${n === 1 ? 'band' : 'bands'}.`,
+      flat: 'The curve is flat. There is nothing to correct.',
+      preamp: 'Preamp',
+      copy: 'Copy settings',
+      toTools: 'Keep adjusting in the tools',
+      restart: 'Start over',
+    },
+    import: {
+      title: 'Paste your current EQ',
+      lead: 'Equalizer APO text works. You can then adjust the voicing and fit it into fewer bands.',
+      label: 'Equalizer APO text',
+      found: (n) => `Found ${n} ${n === 1 ? 'band' : 'bands'}.`,
+      empty: 'Nothing here yet.',
+      issues: (n) => `${n} ${n === 1 ? 'line' : 'lines'} could not be read.`,
+    },
+  },
+  privacy:
+    'Everything runs in this browser and nothing is uploaded. Progress and results are saved only in this browser. To remove them, use Clear saved data on the home page.',
 };
 
 const zh: Dict = {
   title: 'SweepEQ：凭耳朵调耳机',
   tagline: '凭耳朵调耳机 EQ',
-  steps: { label: '步骤', sweep: '扫频', tune: '调增益', voicing: '调风格', compress: '压缩' },
+  tools: {
+    label: '工具',
+    sweep: { name: '扫频', desc: '找出突兀的频率' },
+    tune: { name: '调增益', desc: '盲听决定每处减多少' },
+    voicing: { name: '调风格', desc: '冷暖、低音、高音、声场' },
+    compress: { name: '压缩', desc: '把 EQ 压进更少的段数' },
+  },
   theme: { toDark: '切换到深色', toLight: '切换到浅色' },
   otherLang: { label: 'EN', aria: 'Switch to English' },
-  help: '使用说明',
-  close: '关闭',
+  guide: '引导',
+  back: '返回',
+  exit: '退出',
+  next: '继续',
+  play: '播放',
+  stop: '停止',
+  undo: '撤销',
   volume: '音量',
   volumeHint: '默认很低，请慢慢调高。',
   audioFailed: '浏览器没能开始播放。请检查输出设备，再按一次播放。',
@@ -365,16 +520,6 @@ const zh: Dict = {
     },
     next: '下一步：调增益',
     skip: '我已经有 EQ 设置',
-    guide: {
-      title: '用耳朵找峰值',
-      steps: [
-        '先调低系统音量，再戴上耳机。',
-        '播放扫频。在轨道上拖动可以回听某一段，也可以停在一个单音上。',
-        '在声音突然冒出来的地方标峰值。范围较宽时，再标上起点和终点。',
-        '接着逐个调增益，最后可以压缩成更少的段数。',
-      ],
-      start: '开始',
-    },
   },
   tune: {
     title: '凭耳朵调增益',
@@ -398,16 +543,6 @@ const zh: Dict = {
     back: '返回结果',
     voicing: '下一步：调风格',
     compress: (count) => `压缩成 ${count} 段`,
-    guide: {
-      title: '不看数值，只靠听',
-      steps: [
-        '你会听到某个峰附近的粉红噪声。顺序是随机的，频率不会显示。',
-        '把滑块往右拉，直到认出刺耳的声音。',
-        '再往左拉，直到它刚好消失在噪声里。',
-        '继续下一个峰。想要平均值的话，可以整轮再测一次。',
-      ],
-      start: '开始',
-    },
   },
   voicing: {
     title: '调成你喜欢的风格',
@@ -502,7 +637,94 @@ const zh: Dict = {
     copyFailed: '浏览器阻止了复制，请手动选择文本。',
     download: '下载',
   },
-  privacy: '所有计算都在浏览器里完成，标记和 EQ 设置不会上传，也不会保存。',
+  home: {
+    title: '凭耳朵调耳机',
+    lead: '找出耳机里刺耳的频率，换成一组 EQ 参数。大约 10 分钟。',
+    start: '开始',
+    resume: '继续',
+    existing: '已经有 EQ？从它开始',
+    clear: '清除保存的数据',
+    saved: (parts) => `已保存在这个浏览器：${parts.join('，')}`,
+    marks: (n) => `${n} 处标记`,
+    tuned: (n) => `${n} 段听音结果`,
+    text: (n) => `${n} 段导入的 EQ`,
+    voicing: '风格调整',
+    tools: '或者直接用单个工具',
+  },
+  flow: {
+    progress: '进度',
+    prep: {
+      title: '先准备好耳机',
+      rows: [
+        { title: '戴好你要调的耳机' },
+        { title: '关掉 EQ 和音效', sub: '系统、播放器、耳机 App 里的都算，空间音频也关掉。' },
+        { title: '找个安静的地方' },
+      ],
+    },
+    volume: { title: '调到平时听歌的音量', lead: '播放噪声，从小慢慢调大。之后保持这个音量。' },
+    listen: {
+      title: '先完整听一遍',
+      lead: '音调从低到高，一共 10 秒。留意哪里突然变响或刺耳。',
+      hint: '两端听不见是正常的。',
+    },
+    mark: {
+      title: '听到突兀的地方，按标记',
+      lead: '按住轨道可以回听。点标记再听一次，点 × 删除。',
+      mark: '标记',
+      key: '空格',
+      none: '没有突兀的地方',
+    },
+    tuneIntro: {
+      title: '接下来决定每处减多少',
+      lead: '你会听到一段噪声，里面有刚才标记的频率。',
+      rows: ['往右拉，认出那个刺耳的声音', '往左拉，直到它刚好听不出来'],
+      note: '顺序随机，不显示频率，只靠耳朵。',
+      start: '开始',
+    },
+    tune: {
+      title: '拉到刚好听不出刺耳',
+      lead: '先往右认出它，再往左让它消失。',
+      next: '下一处',
+      finish: '完成',
+      count: (a, b) => `${a} / ${b}`,
+    },
+    result: {
+      title: '这是你的修正曲线',
+      lead: (n) => (n === 1 ? '目前测了一轮。再测一轮取平均会更稳。' : `${n} 轮的平均值。`),
+      again: '再测一轮',
+    },
+    voicing: { title: '按口味微调', lead: '可选。不确定就保持中间，直接继续。' },
+    slots: {
+      title: '你的 EQ 能放几段？',
+      lead: '很多耳机 App 和播放器只有 5 段或 10 段。',
+      limited: { title: '有段数限制', sub: '耳机 App、播放器、解码器' },
+      unlimited: { title: '不限制', sub: '电脑上的 Equalizer APO、Peace 等' },
+      have: (n) => `你的修正目前是 ${n} 段。`,
+      go: '生成参数',
+      busy: '正在计算…',
+    },
+    done: {
+      title: '你的 EQ 参数',
+      lead: '照着填进你的 EQ，或者复制后导入。',
+      fitted: (from, to, rms) => `已从 ${from} 段压到 ${to} 段，平均差异 ${rms} dB。`,
+      refitted: (to, rms) => `按每段不超过 ±6 dB 重新拟合成 ${to} 段，平均差异 ${rms} dB。`,
+      plain: (n) => `共 ${n} 段。`,
+      flat: '曲线是平的，没有需要修正的地方。',
+      preamp: '前级增益',
+      copy: '复制参数',
+      toTools: '在工具里继续调整',
+      restart: '重新开始',
+    },
+    import: {
+      title: '粘贴你现有的 EQ',
+      lead: '支持 Equalizer APO 的文本格式。接着可以微调口味、压缩段数。',
+      label: 'Equalizer APO 文本',
+      found: (n) => `识别到 ${n} 段。`,
+      empty: '还没有内容。',
+      issues: (n) => `有 ${n} 行无法识别。`,
+    },
+  },
+  privacy: '所有计算都在浏览器里完成，不上传。进度和结果只保存在这个浏览器里，要删除的话，在首页点“清除保存的数据”。',
 };
 
 export const DICTS: Record<Lang, Dict> = { en, zh };

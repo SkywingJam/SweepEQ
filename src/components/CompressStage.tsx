@@ -1,6 +1,6 @@
 import { LoaderCircle, Minimize2, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { formatApo, formatGain, type ApoIssue, type ParsedApo } from '../dsp/apo';
+import { formatApo, type ApoIssue, type ParsedApo } from '../dsp/apo';
 import { bandsKey, type Band } from '../dsp/bands';
 import {
   MAX_COUNT,
@@ -12,13 +12,15 @@ import {
 import { fitError, suggestedPreamp } from '../dsp/response';
 import { VOICING_IDS, type Voicing } from '../dsp/voicing';
 import { useDict } from '../lib/context';
+import { EXAMPLE } from '../lib/example';
+import type { Source } from '../lib/store';
 import type { Job } from '../lib/useCompression';
 import { EqChart, formatDb, formatHz, type Series } from './EqChart';
 import { ExportPanel } from './ExportPanel';
+import { signed } from './ParamsTable';
 import { Segmented } from './Segmented';
 import { StageHeader } from './StageHeader';
 
-export type Source = 'tuned' | 'paste';
 
 interface Props {
   tuned: Band[] | null;
@@ -40,31 +42,21 @@ interface Props {
 const MODES: Mode[] = ['balanced', 'peaks', 'tone'];
 const SHOWN_ISSUES = 3;
 
-// Round, invented numbers. They do not describe any real headphone.
-const EXAMPLE = `Preamp: -5 dB
-Filter 1: ON LSC Fc 100 Hz Gain 4.0 dB Q 0.70
-Filter 2: ON PK Fc 200 Hz Gain -2.0 dB Q 1.00
-Filter 3: ON PK Fc 500 Hz Gain 1.0 dB Q 1.00
-Filter 4: ON PK Fc 1000 Hz Gain -1.5 dB Q 1.50
-Filter 5: ON PK Fc 2000 Hz Gain 2.0 dB Q 2.00
-Filter 6: ON PK Fc 3000 Hz Gain -3.0 dB Q 3.00
-Filter 7: ON PK Fc 4000 Hz Gain 1.5 dB Q 3.00
-Filter 8: ON PK Fc 6000 Hz Gain -5.0 dB Q 5.00
-Filter 9: ON PK Fc 8000 Hz Gain -4.0 dB Q 4.00
-Filter 10: ON PK Fc 10000 Hz Gain 2.0 dB Q 2.00
-`;
-
-/** The same digits as the exported text, with a typographic sign. */
-const signed = (gain: number): string =>
-  `${gain < 0 ? '−' : '+'}${formatGain(Math.abs(gain))}`;
-
 export function CompressStage(props: Props) {
   const { tuned, source, onSource, text, onText, parsed, voicing } = props;
   const { onEditVoicing, bands, options, onOptions, job, onRun } = props;
   const t = useDict();
   const usable = bands.length > 0;
   const key = useMemo(() => bandsKey(bands), [bands]);
-  const current = usable && job?.key === key ? job : null;
+  // A fit made with other options, for example in the guided flow, is not the result of these settings.
+  const current =
+    usable &&
+    job?.key === key &&
+    job.options.count === options.count &&
+    job.options.mode === options.mode &&
+    job.options.limit === options.limit
+      ? job
+      : null;
 
   const changeOptions = (next: CompressOptions) => {
     onOptions(next);

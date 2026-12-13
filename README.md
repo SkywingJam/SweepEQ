@@ -2,11 +2,21 @@
 
 SweepEQ helps you tune headphones by ear and fit a parametric EQ curve into fewer filter slots. It runs in your browser, with English and Chinese controls.
 
+## Home page and guided flow
+
+The home page offers three ways in:
+
+- **Start** opens a guided flow for newcomers, one step per screen: prepare the headphones, set the volume, listen through the sweep, mark what sticks out, set each gain blind, adjust the voicing, choose how many bands your EQ has, and copy the result. Each step's button stays disabled until that step has happened, for example until a sweep has played or a mark exists.
+- **Already have an EQ? Start from it** takes pasted Equalizer APO text through voicing and the band count to the result.
+- **Or use a single tool** opens the four tools directly. Each tool has a Guide button that jumps to the matching guided step.
+
+The guided flow and the tools share their data, so you can leave one for the other and keep your marks and results. When you choose a fixed number of bands, the flow fits with the Balanced mode and the ±6 dB limit. Choose No limit to keep every band.
+
 ## Start from a listening test
 
-Turn your playback volume down before you start. Stop if a tone becomes uncomfortable. Leave inaudible frequencies alone.
+Turn your playback volume down before you start. Stop if a tone becomes uncomfortable. Leave inaudible frequencies alone. Every visit starts at 10% volume, and the guided flow asks you to set the volume again before anything plays.
 
-1. Sweep through the frequency range or move to a single tone. Mark a peak where the tone suddenly stands out. To describe a wider region, mark its start and end, with an optional peak between them.
+1. Sweep through the frequency range, or press and hold the track to hear a single tone at that spot. Mark a peak where the tone suddenly stands out. To describe a wider region, mark its start and end, with an optional peak between them.
 2. Adjust the gain by ear against filtered pink noise. The order of the bands and their starting gains are randomized.
 3. Shape the result to your taste, or leave the voicing sliders centred to skip this step.
 4. Keep the full set of filters, or fit it to the number of slots on your device. Compare the curves before copying the Equalizer APO settings.
@@ -40,9 +50,13 @@ The fit uses 640 logarithmically spaced samples at a 48 kHz sample rate. When fi
 
 The gain limit applies to each filter. Overlapping bands can add up to more than that limit. Check the suggested preamp when moving the result into your player.
 
-## Privacy
+## Privacy and saving
 
-Audio generation and fitting run locally. SweepEQ needs no account or microphone. It does not send your markers or EQ settings to a server. If you report a problem publicly, use a synthetic example and omit any personal preset names.
+Audio generation and fitting run locally. SweepEQ needs no account or microphone, and nothing is uploaded.
+
+Progress and results are saved in this browser's local storage, so a later visit can continue: your marks, listening passes, voicing, pasted EQ text, compression options and last result, and the last guided step. The volume and an unfinished blind pass are not saved. To remove the saved data, choose **Clear saved data** on the home page. Your language and theme choices are kept separately; clearing the site data in your browser removes those too.
+
+If you report a problem publicly, use a synthetic example and omit any personal preset names.
 
 ## Development
 

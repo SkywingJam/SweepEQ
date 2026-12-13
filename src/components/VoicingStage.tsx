@@ -1,14 +1,15 @@
 import { Minimize2, RotateCcw, TriangleAlert } from 'lucide-react';
-import { useMemo, type CSSProperties } from 'react';
+import { useMemo } from 'react';
 import { formatApo } from '../dsp/apo';
 import type { Band } from '../dsp/bands';
 import { suggestedPreamp } from '../dsp/response';
-import { NEUTRAL, VOICING_IDS, VOICING_RANGE, VOICING_STEP, type Voicing } from '../dsp/voicing';
+import { NEUTRAL, VOICING_IDS, type Voicing } from '../dsp/voicing';
 import { useDict } from '../lib/context';
-import type { Source } from './CompressStage';
-import { EqChart, formatDb, type Series } from './EqChart';
+import type { Source } from '../lib/store';
+import { EqChart, type Series } from './EqChart';
 import { ExportPanel } from './ExportPanel';
 import { StageHeader } from './StageHeader';
+import { VoicingSliders } from './VoicingSliders';
 
 interface Props {
   source: Source;
@@ -21,12 +22,6 @@ interface Props {
   bandCount: number;
   onCompress: (start: boolean) => void;
 }
-
-/** Fills the slider from its centre towards the current value. */
-const fromCentre = (value: number): CSSProperties => {
-  const at = 50 + (value / VOICING_RANGE) * 50;
-  return { '--from': `${Math.min(50, at)}%`, '--to': `${Math.max(50, at)}%` } as CSSProperties;
-};
 
 export function VoicingStage({ source, base, voiced, voicing, onVoicing, bandCount, onCompress }: Props) {
   const t = useDict();
@@ -44,36 +39,7 @@ export function VoicingStage({ source, base, voiced, voicing, onVoicing, bandCou
       <StageHeader title={t.voicing.title} intro={t.voicing.intro} />
       <div className="compress">
         <div className="panel settings">
-          {VOICING_IDS.map((id) => {
-            const { name, hint, low, high } = t.voicing.controls[id];
-            const value = `${formatDb(voicing[id])} dB`;
-            return (
-              <div key={id} className="voicing">
-                <label htmlFor={`voicing-${id}`}>{name}</label>
-                <output htmlFor={`voicing-${id}`}>{value}</output>
-                <input
-                  id={`voicing-${id}`}
-                  type="range"
-                  className="centred"
-                  min={-VOICING_RANGE}
-                  max={VOICING_RANGE}
-                  step={VOICING_STEP}
-                  value={voicing[id]}
-                  aria-valuetext={value}
-                  aria-describedby={`voicing-${id}-hint`}
-                  style={fromCentre(voicing[id])}
-                  onChange={(e) => onVoicing({ ...voicing, [id]: e.target.valueAsNumber })}
-                />
-                <div className="voicing-ends" aria-hidden>
-                  <span>{low}</span>
-                  <span>{high}</span>
-                </div>
-                <p className="hint" id={`voicing-${id}-hint`}>
-                  {hint}
-                </p>
-              </div>
-            );
-          })}
+          <VoicingSliders voicing={voicing} onVoicing={onVoicing} hints />
           <button type="button" className="button" disabled={!changed} onClick={() => onVoicing(NEUTRAL)}>
             <RotateCcw aria-hidden />
             {t.voicing.reset}
