@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { parseApo } from '../src/dsp/apo';
 import { compress } from '../src/dsp/compress';
+import { fitError } from '../src/dsp/response';
+import type { VoicingId } from '../src/dsp/voicing';
 import type { WorkerReply, WorkerRequest } from '../src/dsp/compress.worker';
 import { DICTS } from '../src/lib/i18n';
 import { fakeEngine } from './helpers/audio';
@@ -201,6 +203,78 @@ describe('sound safety', () => {
   });
 });
 
+describe('voicing', () => {
+  const step = (name: string) =>
+    fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: new RegExp(name) }));
+  const slide = (id: VoicingId, value: string) =>
+    fireEvent.change(screen.getByRole('slider', { name: t.voicing.controls[id].name }), { target: { value } });
+
+  it('sits between tuning and compression and reaches the fitted result', async () => {
+    open();
+    playheadTo(3000);
+    fireEvent.keyDown(window, { key: 'w' });
+    click(t.sweep.next);
+    fireEvent.change(screen.getByRole('slider', { name: t.tune.slider }), { target: { value: '-4' } });
+    click(t.tune.finish);
+    click(t.tune.voicing);
+    expect(screen.getByText(t.voicing.base.tuned(1))).toBeTruthy();
+    expect(parseApo(exported()).bands).toHaveLength(1);
+
+    slide('bass', '3');
+    slide('warmth', '2');
+    expect(parseApo(exported()).bands.map((b) => [b.type, b.freq, b.gain])).toEqual([
+      ['PK', expect.any(Number), -4],
+      ['LSC', 100, 3],
+      ['LSC', 1000, 1],
+      ['HSC', 1000, -1],
+    ]);
+    const voiced = parseApo(exported()).bands;
+
+    click(t.tune.compress(5));
+    await waitFor(() => expect(parseApo(exported()).bands).toHaveLength(4));
+    expect(fitError(voiced, parseApo(exported()).bands).max).toBeLessThan(0.01);
+    expect(screen.getByText('Temperature +2.0 · Bass +3.0')).toBeTruthy();
+
+    // A changed voicing is a different curve, so the old result has to go.
+    click(t.compress.editVoicing);
+    slide('stage', '4');
+    step(t.steps.compress);
+    expect(document.querySelector('section:not([hidden]) .export')).toBeNull();
+    click(t.compress.fewer);
+    click(t.compress.run(4));
+    await waitFor(() => expect(parseApo(exported()).bands).toHaveLength(4));
+    expect(parseApo(exported()).bands[0]).toMatchObject({ type: 'LSC', freq: 100, gain: 3 });
+  });
+
+  it('works on its own from a flat curve and resets to nothing', () => {
+    open();
+    step(t.steps.voicing);
+    expect(screen.getByText(t.voicing.base.flat(0))).toBeTruthy();
+    expect(button(t.tune.compress(5))).toHaveProperty('disabled', true);
+    slide('treble', '-2.5');
+    expect(parseApo(exported()).bands).toEqual([{ type: 'HSC', freq: 8000, gain: -2.5, q: 0.7 }]);
+    click(t.voicing.reset);
+    expect(document.querySelector('section:not([hidden]) .export')).toBeNull();
+    expect(button(t.tune.compress(5))).toHaveProperty('disabled', true);
+  });
+
+  it('applies to pasted text, and waits while that text has errors', () => {
+    open();
+    click(t.sweep.skip);
+    const text = screen.getByRole('textbox', { name: t.compress.textLabel });
+    fireEvent.change(text, { target: { value: 'Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1' } });
+    click(t.compress.editVoicing);
+    slide('stage', '2');
+    expect(screen.getByText(t.voicing.base.paste(1))).toBeTruthy();
+    expect(parseApo(exported()).bands.map((b) => b.gain)).toEqual([-3, -2]);
+    fireEvent.change(text, { target: { value: 'Filter 1: ON PK Fc oops' } });
+    expect(screen.getByText(t.voicing.blocked)).toBeTruthy();
+    expect(button(t.tune.compress(5))).toHaveProperty('disabled', true);
+    step(t.steps.compress);
+    expect(button(t.compress.run(5))).toHaveProperty('disabled', true);
+  });
+});
+
 describe('compressing pasted text', () => {
   const start = () => {
     open();
@@ -216,11 +290,11 @@ describe('compressing pasted text', () => {
     await waitFor(() => expect(parseApo(exported()).bands).toHaveLength(5));
     expect(parseApo(exported()).bands[0]).toMatchObject({ type: 'LSC', freq: 100, gain: 4 });
     expect(exported()).toMatch(/^Preamp: -\d/);
-    const curves = () => [...document.querySelectorAll('.curve')].map((c) => c.classList[1]);
+    const curves = () => [...document.querySelectorAll('section:not([hidden]) .curve')].map((c) => c.classList[1]);
     expect(curves()).toEqual(['original', 'compressed']);
     fireEvent.click(screen.getByRole('radio', { name: t.chart.compressed }));
     expect(curves()).toEqual(['compressed']);
-    expect(document.querySelector('.curve')!.getAttribute('d')).not.toMatch(/NaN|Infinity/);
+    expect(document.querySelector('section:not([hidden]) .curve')!.getAttribute('d')).not.toMatch(/NaN|Infinity/);
 
     const before = exported();
     click(t.compress.fewer);

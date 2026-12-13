@@ -706,6 +706,54 @@ input.blind-slider::-moz-range-thumb {
   color: var(--muted);
 }
 
+/* Voicing, which shares the two-column layout below */
+.voicing {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+.voicing label {
+  font-weight: 550;
+}
+.voicing output {
+  font: 500 0.9375rem/1 var(--mono);
+}
+.voicing input,
+.voicing-ends,
+.voicing .hint {
+  grid-column: 1 / -1;
+}
+input.centred {
+  height: 36px;
+  --track: linear-gradient(
+    to right,
+    var(--line) var(--from),
+    var(--ink) var(--from) var(--to),
+    var(--line) var(--to)
+  );
+}
+.voicing-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.875rem;
+}
+.voicing .hint {
+  margin-top: 4px;
+}
+.voicing-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 550;
+}
+.voicing-note small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
 /* Compress */
 .compress {
   display: grid;
@@ -863,10 +911,15 @@ textarea::placeholder {
   gap: 12px;
   margin-bottom: 12px;
 }
-.legend {
+.legend,
+.legend span {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+.legend {
+  column-gap: 20px;
   margin-bottom: 8px;
   color: var(--muted);
   font-size: 0.9375rem;
@@ -876,6 +929,9 @@ textarea::placeholder {
   width: 16px;
   height: 3px;
   border-radius: 2px;
+}
+.key.base {
+  background: var(--line-strong);
 }
 .key.original {
   background: var(--heard);
@@ -993,6 +1049,9 @@ td:first-child {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.curve.base {
+  stroke: var(--line-strong);
+}
 .curve.original {
   stroke: var(--heard);
 }
@@ -1005,6 +1064,9 @@ td:first-child {
 .dot {
   stroke: var(--panel);
   stroke-width: 2;
+}
+.dot.base {
+  fill: var(--line-strong);
 }
 .dot.original {
   fill: var(--heard);
@@ -1186,6 +1248,17 @@ td:first-child {
   }
   .segmented label > span {
     padding: 0 6px;
+  }
+}
+/* Four steps side by side need the room the numbers take. */
+@media (max-width: 520px) {
+  .step-number {
+    display: none;
+  }
+  .steps button {
+    flex: 1 1 auto;
+    padding: 0 4px;
+    font-size: 0.875rem;
   }
 }
 /* Safari zooms the page when a focused field is smaller than 16px. */
