@@ -1662,6 +1662,319 @@ textarea::placeholder {
   user-select: text;
 }
 
+/* Listening to music */
+.busy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.track-name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.track-name strong {
+  overflow: hidden;
+  max-width: min(100%, 22em);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track-name svg.lucide {
+  color: var(--tint);
+}
+.wave {
+  position: relative;
+  height: 112px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.wave.movable {
+  cursor: pointer;
+}
+.wave svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.wave path {
+  stroke: var(--line-strong);
+  stroke-width: 0.55;
+}
+.wave-section {
+  position: absolute;
+  inset-block: 0;
+  border-inline: 2px solid var(--heard);
+  background: color-mix(in srgb, var(--heard) 16%, transparent);
+}
+.wave-playhead {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+.section-ends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+  margin-top: 10px;
+}
+.section-ends label {
+  display: grid;
+  grid-template-columns: auto 1fr 6ch;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.section-ends output {
+  font: 500 14px/1 var(--mono);
+  text-align: right;
+}
+.section-ends .hint {
+  grid-column: 1 / -1;
+}
+.match {
+  flex: 1 1 260px;
+  min-height: 42px;
+  align-content: center;
+}
+.versions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+.versions label {
+  position: relative;
+}
+.versions input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+.versions label > span {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-height: 68px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.versions b {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+.versions small {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.versions input:checked + span {
+  border-color: var(--tint);
+  box-shadow: 0 0 0 1px var(--tint);
+}
+.versions input:focus-visible + span {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+}
+.versions .off b {
+  color: var(--muted);
+}
+.versions .off > span {
+  border-style: dashed;
+  background: none;
+}
+.versions .off kbd {
+  visibility: hidden;
+}
+.missing {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.missing ul {
+  list-style: none;
+}
+.missing .link {
+  margin-left: 10px;
+}
+.missing .link svg.lucide {
+  width: 15px;
+  height: 15px;
+  margin: 0 4px -2px 0;
+}
+.limits {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.limits summary {
+  width: fit-content;
+  min-height: 32px;
+  color: var(--tint);
+  font-weight: 500;
+  cursor: pointer;
+}
+.limits ul {
+  display: grid;
+  gap: 6px;
+  max-width: 75ch;
+  padding: 4px 0 0 18px;
+}
+
+/* Blind test with music */
+.test-panel {
+  margin-top: 20px;
+}
+.test-setup {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px 28px;
+  margin-top: 14px;
+}
+.test-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.test-pair label,
+.test-code {
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.test-code small {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.test-code small.bad {
+  color: var(--danger);
+}
+.test-pair select,
+.test-code input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+/* Safari keeps its own small select unless the look is replaced. */
+.test-pair select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 44px;
+  padding-right: 28px;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 15px center / 6px 6px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 9px center / 6px 6px no-repeat,
+    var(--bg);
+  text-overflow: ellipsis;
+}
+.test-setup .segmented label {
+  display: grid;
+}
+.test-setup .segmented label > span {
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+.test-code input {
+  max-width: 220px;
+  font-family: var(--mono);
+}
+.test-panel .actions {
+  margin: 20px 0 0;
+}
+.test-run {
+  margin-top: 20px;
+}
+.test-run .progress {
+  max-width: none;
+}
+.slots {
+  display: flex;
+  gap: 12px;
+  margin: 20px 0;
+}
+.slot {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  min-height: 92px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+  text-align: center;
+}
+.slot b {
+  font-size: 28px;
+  line-height: 1.1;
+}
+.slot small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.slot[aria-pressed='true'] {
+  border-color: var(--heard-fill);
+  background: var(--heard-fill);
+  color: var(--on-heard);
+}
+.slot[aria-pressed='true'] small {
+  color: inherit;
+}
+.test-ask {
+  font-weight: 600;
+  text-align: center;
+}
+.test-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.test-run > .hint {
+  text-align: center;
+}
+.test-result {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 16px;
+}
+.test-score {
+  font-size: 24px;
+  font-weight: 600;
+}
+.test-panel .wrong {
+  color: var(--danger);
+}
+
 /* Wider than tall: the text and the button on the left, the thing to do on the right. */
 @media (min-width: 600px) and (min-aspect-ratio: 1/1) {
   .flow-body,
@@ -1849,6 +2162,32 @@ textarea::placeholder {
   }
   .segmented label > span {
     padding: 0 6px;
+  }
+  .section-ends,
+  .test-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .versions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .versions label > span {
+    padding: 10px 12px;
+  }
+  .versions kbd {
+    display: none;
+  }
+}
+/* Five tools share one row on the smallest phones. */
+@media (max-width: 360px) {
+  .tools-bar .seg button {
+    padding: 0 3px;
+    font-size: 14px;
+  }
+  .slots {
+    gap: 8px;
+  }
+  .slot small {
+    font-size: 13px;
   }
 }
 /* Safari zooms the page when a focused field is smaller than 16px. */

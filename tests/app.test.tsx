@@ -359,6 +359,7 @@ describe('page', () => {
       ['tune', t.tune.emptyTitle],
       ['voicing', t.voicing.title],
       ['compress', t.compress.title],
+      ['listen', t.listen.title],
     ];
     for (const [tool, title] of titles) {
       click(new RegExp(`^${t.tools[tool].name}(?!EQ)`));

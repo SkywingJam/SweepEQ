@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bandsKey, type Band } from '../dsp/bands';
-import { runCompression, type CompressFailure } from '../dsp/client';
+import { runCompression, type WorkerFailure } from '../dsp/client';
 import type { CompressOptions, CompressResult } from '../dsp/compress';
 
 export interface Job {
@@ -8,7 +8,7 @@ export interface Job {
   key: string;
   options: CompressOptions;
   status: 'running' | 'done' | 'error';
-  failure?: CompressFailure;
+  failure?: WorkerFailure;
   /** While running, this is the previous result for the same input, if any. */
   result?: CompressResult;
 }

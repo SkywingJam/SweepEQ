@@ -8,7 +8,7 @@ The home page offers three ways in:
 
 - **Start** opens a guided flow for newcomers, one step per screen: prepare the headphones, set the volume, listen through the sweep, mark what sticks out, set each gain blind, adjust the voicing, choose how many bands your EQ has, and copy the result. Each step's button stays disabled until that step has happened, for example until a sweep has played or a mark exists.
 - **Already have an EQ? Start from it** takes pasted Equalizer APO text through voicing and the band count to the result.
-- **Or use a single tool** opens the four tools directly. Each tool has a Guide button that jumps to the matching guided step.
+- **Or use a single tool** opens the five tools directly. Every tool except Listen has a Guide button that jumps to the matching guided step.
 
 The guided flow and the tools share their data, so you can leave one for the other and keep your marks and results. When you choose a fixed number of bands, the flow fits with the Balanced mode and the ±6 dB limit. Choose No limit to keep every band.
 
@@ -34,7 +34,7 @@ Four sliders add ordinary filters on top of your corrections. They work with a l
 | Treble | Darker, brighter | High shelf at 8 kHz, Q 0.7 |
 | Soundstage | Closer, wider | Peak at 1.5 kHz, Q 1, lowered as the stage gets wider |
 
-These values are a starting point and may change. You can find them in `src/dsp/voicing.ts`. The step shows the curve but has no audio preview yet.
+These values are a starting point and may change. You can find them in `src/dsp/voicing.ts`. The step shows the curve. To hear it with music, open the Listen tool.
 
 Voicing adds up to five filters before compression. If the fit looks loose, choose more bands.
 
@@ -50,11 +50,35 @@ The fit uses 640 logarithmically spaced samples at a 48 kHz sample rate. When fi
 
 The gain limit applies to each filter. Overlapping bands can add up to more than that limit. Check the suggested preamp when moving the result into your player.
 
+## Listen with your own music
+
+The Listen tool loops a part of a song and switches between up to four versions while it plays: the original, your corrections (from the listening test or a pasted EQ), the corrections with voicing, and the compressed result. A version that does not exist yet, or would not sound different, stays disabled with a link to the tool that makes it. There is a synthetic clip if you have no file at hand.
+
+Choose a section from 1 second to 3 minutes. The music keeps its place when you switch, and the end of the loop blends into its start over 20 ms. Keys 1 to 4 choose a version. The music pauses when you leave the tool or the window.
+
+Playback uses the filters the curves show, at 48 kHz where the browser allows it. The browser's own filter nodes ignore the Q of a shelf, so the app calculates its own coefficients.
+
+### Loudness matching
+
+A louder version usually sounds better, so all versions are brought to one loudness. Each version of the section is measured with the integrated loudness of ITU-R BS.1770. The shared level is never above the original, and leaves every version at least 1 dB below full scale with peaks between samples included. There is no limiter. These limits remain:
+
+- The measurement models an average listener. It knows nothing about your hearing, headphones or volume, and at low volume it overrates how well you hear bass.
+- It is one value for the whole section. Single moments can still differ in level, so an even section works best.
+- A strong boost makes every version quieter, because the shared level has to leave room for it.
+- The gains apply to this comparison only. Use the suggested preamp from the result in your player.
+
+### Blind tests
+
+- **ABX** asks whether you can hear a difference. X is secretly A or B, and you say which. The result gives the number of right answers and how often guessing would do at least as well.
+- **A/B** asks which version you prefer. Both are hidden and swapped at random. The result counts the votes and how often chance alone would be at least as one-sided.
+
+The number of trials is fixed before the start, and answers are revealed only at the end. A test you stop early gives no verdict. Each trial is an independent coin toss, drawn from an order code that the result shows. Enter that code again to repeat the same order. A result above chance means you heard something in this section with this setup. A result at chance does not prove that two versions are the same.
+
 ## Privacy and saving
 
 Audio generation and fitting run locally. SweepEQ needs no account or microphone, and nothing is uploaded.
 
-Progress and results are saved in this browser's local storage, so a later visit can continue: your marks, listening passes, voicing, pasted EQ text, compression options and last result, and the last guided step. The volume and an unfinished blind pass are not saved. To remove the saved data, choose **Clear saved data** on the home page. Your language and theme choices are kept separately; clearing the site data in your browser removes those too.
+Progress and results are saved in this browser's local storage, so a later visit can continue: your marks, listening passes, voicing, pasted EQ text, compression options and last result, and the last guided step. The volume, an unfinished blind pass, your music and blind test results with music are not saved. A music file is only read into memory and is gone when you close the page. To remove the saved data, choose **Clear saved data** on the home page. Your language and theme choices are kept separately; clearing the site data in your browser removes those too.
 
 If you report a problem publicly, use a synthetic example and omit any personal preset names.
 
@@ -67,4 +91,10 @@ npm ci
 npm run dev
 ```
 
-Run `npm test` and `npm run build` to check the project. GitHub Actions publishes only the contents of `dist/` to GitHub Pages after a successful build on `main`.
+Run `npm test` and `npm run build` to check the project.
+
+`npm run build:offline` writes the whole app into one file, `dist-offline/sweepeq-offline.html`, that opens from disk without a server. It keeps its own saved progress, apart from the website.
+
+`npm run verify:listen` checks the Listen tool in Chromium and WebKit with synthetic audio: filter response, loudness against ffmpeg, clicks when switching and looping, blind tests and phone layouts. It makes no sound. It needs ffmpeg and Playwright with both browsers, either in the project or from a global `@playwright/cli`.
+
+GitHub Actions publishes only the contents of `dist/` to GitHub Pages after a successful build on `main`.
