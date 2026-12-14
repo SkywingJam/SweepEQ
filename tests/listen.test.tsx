@@ -6,6 +6,7 @@ import { DICTS } from '../src/lib/i18n';
 import { STORE_KEY } from '../src/lib/store';
 import { MAX_FILE_BYTES } from '../src/lib/useTrack';
 import { button, click, FakeWorker, open, setUp } from './helpers/app';
+import { FILE_SECONDS } from './helpers/audio';
 
 const t = DICTS.en;
 const l = t.listen;
@@ -40,14 +41,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('offers the versions that exist and says how to get the others', async () => {
+it('offers the versions that exist and simply disables the others', async () => {
   const { player } = await ready();
   expect(version(l.versions.original).checked).toBe(true);
   expect(version(l.versions.corrected).disabled).toBe(false);
   expect(version(l.versions.voiced).disabled).toBe(true);
   expect(version(l.versions.compressed).disabled).toBe(true);
 
+  // No reasons and no ways out, only the disabled choices.
+  expect(version(l.versions.voiced).closest('fieldset')!.querySelectorAll('button, a')).toHaveLength(0);
+  expect(document.querySelector('main details')).toBeNull();
+
+  nav(t.tools.compress.name);
   click(t.compress.run(5));
+  nav(t.tools.listen.name);
   await waitFor(() => expect(version(l.versions.compressed).disabled).toBe(false), { timeout: 4000 });
   fireEvent.click(version(l.versions.compressed));
   expect(selectedIn(player)).toBe('compressed');
@@ -56,6 +63,72 @@ it('offers the versions that exist and says how to get the others', async () => 
   // There is no third version yet, so its key does nothing.
   fireEvent.keyDown(window, { key: '3' });
   expect(selectedIn(player)).toBe('corrected');
+});
+
+it('plays the whole song first, and changes to a loop and back at the same moment', async () => {
+  const { player, musicContexts } = await ready();
+  const ctx = musicContexts[0]!;
+  const latest = () => ctx.of('buffer').at(-1)!;
+  expect(radio(l.whole).checked).toBe(true);
+  expect(screen.queryByRole('slider', { name: l.from })).toBeNull();
+  const place = screen.getByRole('slider', { name: l.position }) as HTMLInputElement;
+  expect(Number(place.max)).toBe(FILE_SECONDS);
+  click(t.play);
+  expect([latest().loop, latest().offset]).toEqual([false, 0]);
+
+  // Nothing moves until the slider is let go.
+  fireEvent.input(place, { target: { value: '15' } });
+  expect(latest().offset).toBe(0);
+  fireEvent.change(place);
+  expect(latest().offset).toBe(15);
+
+  // The section runs from 13 to 33 seconds, so 15 is inside.
+  fireEvent.click(radio(l.loop));
+  await waitFor(() => expect(latest().loop).toBe(true), { timeout: 4000 });
+  expect(latest().offset).toBeCloseTo(2);
+  expect(player.getState().playing).toBe(true);
+  const measured = FakeWorker.created;
+  fireEvent.click(radio(l.whole));
+  await waitFor(() => expect(latest().loop).toBe(false), { timeout: 4000 });
+  expect(latest().offset).toBeCloseTo(15);
+  // The song had been measured before.
+  expect(FakeWorker.created).toBe(measured);
+
+  // While nothing plays, each of them starts from its beginning.
+  click(l.pause);
+  fireEvent.click(radio(l.loop));
+  expect(button(t.play)).toHaveProperty('disabled', true);
+  await settled();
+  await waitFor(() => expect(button(t.play)).toHaveProperty('disabled', false), { timeout: 4000 });
+  click(t.play);
+  expect([latest().loop, latest().offset]).toEqual([true, 0]);
+});
+
+it('starts every trial over at the chosen place in the song', async () => {
+  const { player, musicContexts } = await ready();
+  const latest = () => musicContexts[0]!.of('buffer').at(-1)!;
+  const seek = (to: string) => {
+    const place = screen.getByRole('slider', { name: l.position });
+    fireEvent.input(place, { target: { value: to } });
+    fireEvent.change(place);
+  };
+  seek('12');
+  click(l.test.start);
+  fireEvent.keyDown(window, { key: 'x' });
+  expect(latest().offset).toBe(12);
+  musicContexts[0]!.currentTime = 4;
+  click(l.test.same('A'));
+  expect(latest().offset).toBe(12);
+  seek('20');
+  fireEvent.keyDown(window, { key: 'x' });
+  click(l.test.same('A'));
+  expect(latest().offset).toBe(20);
+  // The end of the song ends neither the test nor the trial.
+  act(() => latest().onended!());
+  expect(player.getState().playing).toBe(false);
+  expect(screen.getByText(l.test.trial(3, 16))).toBeTruthy();
+  fireEvent.keyDown(window, { key: 'x' });
+  expect(player.getState().playing).toBe(true);
 });
 
 it('keeps the music between tools, quietly, and never stores it', async () => {
@@ -98,13 +171,28 @@ it('refuses files it cannot use and keeps the one it has', async () => {
 it('reports a failed measurement and tries again', async () => {
   FakeWorker.mode = 'crash';
   open('#/tools/listen');
-  click(l.demo);
+  choose(song());
   expect(await screen.findByText(l.measureFailed, { exact: false }, { timeout: 4000 })).toBeTruthy();
   expect(button(t.play)).toHaveProperty('disabled', true);
   FakeWorker.mode = 'work';
   click(t.compress.retry);
   await settled();
   expect(button(t.play)).toHaveProperty('disabled', false);
+});
+
+it('says so when there is no memory for a loop, and the song still plays', async () => {
+  const { player } = await ready();
+  const cut = vi.spyOn(player, 'cut').mockImplementation(() => {
+    throw new RangeError('Array buffer allocation failed');
+  });
+  fireEvent.click(radio(l.loop));
+  expect(await screen.findByText(l.measureFailed, { exact: false }, { timeout: 4000 })).toBeTruthy();
+  fireEvent.click(radio(l.whole));
+  await settled();
+  expect(button(t.play)).toHaveProperty('disabled', false);
+  cut.mockRestore();
+  fireEvent.click(radio(l.loop));
+  await waitFor(() => expect(button(t.play)).toHaveProperty('disabled', false), { timeout: 4000 });
 });
 
 it('runs a blind test from a code, without naming X, and reports it', async () => {
@@ -159,9 +247,7 @@ it('drops a blind test when you leave, and stopping one gives no verdict', async
 
 it('lets the last chosen file win', async () => {
   open('#/tools/listen');
-  act(() => {
-    click(l.demo);
-  });
+  choose(song('zero.mp3'));
   await settled();
   choose(song('first.mp3'));
   choose(song('second.mp3'));

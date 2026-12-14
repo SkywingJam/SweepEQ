@@ -2,14 +2,24 @@
 import { describe, expect, it } from 'vitest';
 import { cutLoop } from '../src/audio/loop';
 import type { Band } from '../src/dsp/bands';
-import { bandSection, filterLoop, sections, type Section } from '../src/dsp/biquad';
-import { CEILING_DB, kWeighting, loudness, matchLevels, measure, truePeak } from '../src/dsp/loudness';
+import { bandSection, cascade, sections, type Section } from '../src/dsp/biquad';
+import { CEILING_DB, kWeighting, matchLevels, measure } from '../src/dsp/loudness';
 import { bandDb } from '../src/dsp/response';
 
 const db = (value: number) => 10 ** (value / 20);
 const sine = (freq: number, level: number, seconds: number, rate: number, phase = 0) =>
   Float32Array.from({ length: seconds * rate }, (_, i) => db(level) * Math.sin((2 * Math.PI * freq * i) / rate + phase));
 const join = (...parts: Float32Array[]) => Float32Array.from(parts.flatMap((part) => [...part]));
+const loudness = (channels: Float32Array[], rate: number) => measure(channels, rate, [[]], false)[0]!.loudness;
+const truePeak = (channels: Float32Array[]) => measure(channels, 48000, [[]], false)[0]!.peak;
+/** The audio after the bands, first settled on its own end when it loops. */
+const filtered = (samples: Float32Array, chain: Section[], settle: number) => {
+  const run = cascade(chain);
+  if (settle) run(samples.slice(-settle));
+  const out = samples.slice();
+  run(out);
+  return out;
+};
 const sectionDb = ({ b, a }: Section, freq: number, rate: number) => {
   const w = (2 * Math.PI * freq) / rate;
   const power = (p: number[]) =>
@@ -45,10 +55,10 @@ describe('filters', () => {
     // A whole number of cycles: the loop already is the steady state, so both ends have to meet.
     const loop = sine(100, -6, 1, 8000);
     const chain = sections([{ type: 'LSC', freq: 200, gain: 9, q: 0.7 }], 8000);
-    const settled = filterLoop(loop, chain, 4000);
-    const twice = filterLoop(join(loop, loop), chain, 0).slice(8000);
+    const settled = filtered(loop, chain, 4000);
+    const twice = filtered(join(loop, loop), chain, 0).slice(8000);
     expect(Math.max(...settled.map((x, i) => Math.abs(x - twice[i]!)))).toBeLessThan(1e-4);
-    const cold = filterLoop(loop, chain, 0);
+    const cold = filtered(loop, chain, 0);
     expect(Math.max(...cold.map((x, i) => Math.abs(x - twice[i]!)))).toBeGreaterThan(1e-2);
   });
 });
@@ -87,6 +97,30 @@ describe('loudness', () => {
     expect(truePeak([sine(997, -6, 1, 48000)])).toBeCloseTo(-6, 1);
   });
 
+  it('gives the same answer however the audio falls into blocks', () => {
+    const rate = 8000;
+    const burst = sine(2000, -1, 1, rate, Math.PI / 4).subarray(0, 40);
+    // Around the 800 sample blocks, and at the very end of the audio.
+    for (const at of [780, 800, 1580, 3961]) {
+      const audio = new Float32Array(4001);
+      audio.set(burst, at);
+      const shifted = new Float32Array(4001);
+      shifted.set(burst, 300);
+      const [here, there] = [audio, shifted].map((x) => measure([x], rate, [[]], false)[0]!.peak);
+      expect(Math.abs(here! - there!)).toBeLessThan(0.05);
+    }
+  });
+
+  it('settles a loop on its end, and starts a song from silence', () => {
+    // This filter needs more than a second to swell, so only the loop gets near the full 12 dB.
+    const rate = 8000;
+    const audio = sine(20, -12, 1, rate);
+    const slow: Band[] = [{ type: 'PK', freq: 20, gain: 12, q: 20 }];
+    const [loop, song] = [true, false].map((loops) => measure([audio], rate, [slow], loops)[0]!.peak);
+    expect(loop).toBeCloseTo(0, 0);
+    expect(loop! - song!).toBeGreaterThan(0.5);
+  });
+
   it('skips only what cannot be the peak', () => {
     const quiet = sine(12000, -20, 1, 48000, Math.PI / 4);
     quiet.set(sine(12000, -2, 1, 48000, Math.PI / 4).subarray(0, 400), 30000);
@@ -106,10 +140,10 @@ describe('matching', () => {
     for (const level of [0, -30]) {
       const audio = song(level);
       const versions: Band[][] = [[], bands, [{ type: 'PK', freq: 1500, gain: -10, q: 1 }]];
-      const levels = matchLevels(measure([audio], rate, versions));
+      const levels = matchLevels(measure([audio], rate, versions, true));
       expect(levels.gains[0]).toBeLessThanOrEqual(0);
       const after = versions.map((list, i) =>
-        filterLoop(audio, sections(list, rate), rate).map((x) => x * db(levels.gains[i]!)),
+        filtered(audio, sections(list, rate), rate).map((x) => x * db(levels.gains[i]!)),
       );
       for (const x of after) {
         expect(loudness([x], rate)).toBeCloseTo(levels.target!, 1);

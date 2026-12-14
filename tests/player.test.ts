@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_VOLUME } from '../src/audio/engine';
 import type { Program } from '../src/audio/player';
-import { firstSection, MAX_SECTION, MIN_SECTION, moveSection } from '../src/lib/useTrack';
-import { fakePlayer } from './helpers/audio';
+import { firstSection, MIN_SECTION, moveSection } from '../src/lib/useTrack';
+import { fakeBuffer, fakePlayer } from './helpers/audio';
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-const program = (seconds = 4): Program => ({
-  channels: [new Float32Array(8000 * seconds)],
-  sampleRate: 8000,
+const program = (seconds = 4, loop = true): Program => ({
+  buffer: fakeBuffer(1, 8000 * seconds, 8000),
+  loop,
   versions: [
     { id: 'original', bands: [], gain: 0 },
     { id: 'voiced', bands: [{ type: 'LSC', freq: 100, gain: 6, q: 0.7 }], gain: -20 },
   ],
 });
-const start = () => {
+const start = (loaded = program()) => {
   const { player, contexts } = fakePlayer();
-  player.setProgram(program(), true);
+  player.setProgram(loaded);
   player.play();
   return { player, ctx: contexts[0]! };
 };
@@ -28,7 +28,7 @@ describe('MusicPlayer', () => {
     player.play();
     player.pause();
     expect(contexts).toHaveLength(0);
-    player.setProgram(program(), true);
+    player.setProgram(program());
     expect(contexts).toHaveLength(0);
     player.play();
     const [master, env] = contexts[0]!.of('gain');
@@ -66,11 +66,11 @@ describe('MusicPlayer', () => {
   it('keeps the place for new versions and starts over for a new section', () => {
     const { player, ctx } = start();
     ctx.currentTime = 3;
-    player.setProgram(program(), false);
+    player.setProgram(program());
     expect(ctx.of('buffer')[1]!.offset).toBeCloseTo(3);
-    player.setProgram(program(2), true);
+    player.setProgram(program(2), 0);
     expect(ctx.of('buffer')[2]!.offset).toBe(0);
-    player.setProgram(null, true);
+    player.setProgram(null);
     expect(player.getState().playing).toBe(false);
     expect(ctx.sounding).toHaveLength(0);
   });
@@ -78,7 +78,7 @@ describe('MusicPlayer', () => {
   it('falls back to the first version when the chosen one is gone', () => {
     const { player, ctx } = start();
     player.select('voiced');
-    player.setProgram({ ...program(), versions: program().versions.slice(0, 1) }, false);
+    player.setProgram({ ...program(), versions: program().versions.slice(0, 1) });
     expect(ctx.of('gain').at(-1)!.gain.value).toBe(1);
   });
 
@@ -95,13 +95,52 @@ describe('MusicPlayer', () => {
   });
 });
 
+describe('a whole song', () => {
+  const song = () => start(program(400, false));
+
+  it('plays past three minutes to its end, stops there and begins again from the start', () => {
+    const { player, ctx } = song();
+    const [source] = ctx.of('buffer');
+    expect(source!.loop).toBe(false);
+    for (const at of [179, 181, 399]) {
+      ctx.currentTime = at;
+      expect(player.position()).toBeCloseTo(at);
+      expect(player.getState().playing).toBe(true);
+    }
+    ctx.currentTime = 400.1;
+    expect(player.position()).toBe(400);
+    source!.onended!();
+    expect(player.getState()).toEqual({ playing: false, failed: false });
+    expect(player.position()).toBe(0);
+    player.play();
+    expect(ctx.of('buffer')[1]!.offset).toBe(0);
+  });
+
+  it('moves to another place, and the end of the old source stops nothing', () => {
+    const { player, ctx } = song();
+    player.seek(350);
+    ctx.of('buffer')[0]!.onended!();
+    expect(player.getState().playing).toBe(true);
+    expect(ctx.of('buffer')[1]!.offset).toBe(350);
+    player.pause();
+    player.seek(9999);
+    expect(player.position()).toBe(400);
+    player.seek(-1);
+    expect(player.position()).toBe(0);
+    expect(player.getState().playing).toBe(false);
+  });
+});
+
 describe('section', () => {
   it('starts with the whole of a short track and a part of a long one', () => {
     expect(firstSection(12)).toEqual({ from: 0, to: 12 });
     expect(firstSection(240)).toEqual({ from: 80, to: 100 });
     expect(firstSection(31).to).toBeLessThanOrEqual(31);
   });
-  it('keeps its length within the limits and inside the track', () => {
+  it('stays long enough and inside the track, with no other limit', () => {
+    // Far beyond the three minutes that used to be the limit.
+    expect(moveSection({ from: 100, to: 120 }, 'from', 0, 600)).toEqual({ from: 0, to: 120 });
+    expect(moveSection({ from: 0, to: 120 }, 'to', 600, 600)).toEqual({ from: 0, to: 600 });
     for (const seconds of [1.5, 40, 600]) {
       for (const end of ['from', 'to'] as const) {
         for (const value of [-5, 0, 0.4, 20, seconds - 0.1, seconds, 9999]) {
@@ -109,7 +148,6 @@ describe('section', () => {
           expect(next.from).toBeGreaterThanOrEqual(0);
           expect(next.to).toBeLessThanOrEqual(seconds);
           expect(next.to - next.from).toBeGreaterThanOrEqual(MIN_SECTION - 1e-9);
-          expect(next.to - next.from).toBeLessThanOrEqual(MAX_SECTION + 1e-9);
         }
       }
     }

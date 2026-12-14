@@ -47,18 +47,16 @@ export const sections = (bands: readonly Band[], sampleRate: number): Section[] 
   bands.filter((band) => band.gain !== 0).map((band) => bandSection(band, sampleRate));
 
 /**
- * Runs a looped signal through the sections, as it sounds from the second round
- * on: the filters are first settled on the end of the loop.
+ * The sections in a row, as a function that filters one block of samples in
+ * place. It remembers where it was, so a long signal can go through in pieces.
  */
-export function filterLoop(samples: Float32Array, chain: readonly Section[], settle: number): Float32Array {
-  const output = Float32Array.from(samples);
-  const lead = samples.slice(Math.max(0, samples.length - settle));
-  for (const { b, a } of chain) {
-    const [b0, b1, b2] = b;
-    const [, a1, a2] = a;
-    let z1 = 0;
-    let z2 = 0;
-    for (const block of [lead, output]) {
+export function cascade(chain: readonly Section[]): (block: Float32Array) => void {
+  const stages = chain.map(({ b, a }) => ({ b, a, z1: 0, z2: 0 }));
+  return (block) => {
+    for (const stage of stages) {
+      const [b0, b1, b2] = stage.b;
+      const [, a1, a2] = stage.a;
+      let { z1, z2 } = stage;
       for (let i = 0; i < block.length; i++) {
         const x = block[i]!;
         const y = b0 * x + z1;
@@ -66,7 +64,8 @@ export function filterLoop(samples: Float32Array, chain: readonly Section[], set
         z2 = b2 * x - a2 * y;
         block[i] = y;
       }
+      stage.z1 = z1;
+      stage.z2 = z2;
     }
-  }
-  return output;
+  };
 }

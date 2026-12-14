@@ -5,6 +5,8 @@ export interface LoudnessRequest {
   channels: Float32Array[];
   sampleRate: number;
   versions: Band[][];
+  /** Whether the audio repeats or plays once. */
+  loops: boolean;
 }
 export type LoudnessReply = { ok: true; result: Measurement[] } | { ok: false };
 
@@ -15,7 +17,7 @@ const worker = self as unknown as {
 
 worker.onmessage = ({ data }) => {
   try {
-    worker.postMessage({ ok: true, result: measure(data.channels, data.sampleRate, data.versions) });
+    worker.postMessage({ ok: true, result: measure(data.channels, data.sampleRate, data.versions, data.loops) });
   } catch {
     worker.postMessage({ ok: false });
   }

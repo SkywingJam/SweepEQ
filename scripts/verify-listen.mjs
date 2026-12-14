@@ -60,6 +60,15 @@ function muteOutput() {
 
 /* ---------- Signal checks: the app's own modules in an OfflineAudioContext ---------- */
 
+/** Turns arrays into the buffer that a deck plays. */
+function addBufferHelper() {
+  window.toBuffer = (channels, sampleRate) => {
+    const buffer = new AudioBuffer({ numberOfChannels: channels.length, length: channels[0].length, sampleRate });
+    channels.forEach((samples, i) => buffer.copyToChannel(samples, i));
+    return buffer;
+  };
+}
+
 async function responses() {
   const { buildDeck } = await import('/src/audio/player.ts');
   const { totalDb, logSpace } = await import('/src/dsp/response.ts');
@@ -99,7 +108,7 @@ async function responses() {
         return max;
       };
       const ours = await worst((ctx) => {
-        const program = { channels: [impulse], sampleRate: rate, versions: [{ id: 'eq', bands, gain: 0 }] };
+        const program = { buffer: toBuffer([impulse], rate), loop: true, versions: [{ id: 'eq', bands, gain: 0 }] };
         buildDeck(ctx, program, 'eq', ctx.destination).source.start();
       });
       // The known fault: the browser's own filter node, which ignores the Q of a shelf.
@@ -128,7 +137,7 @@ async function responses() {
 async function loudnessRender(rate) {
   const { buildDeck } = await import('/src/audio/player.ts');
   const { cutLoop } = await import('/src/audio/loop.ts');
-  const { demoClip } = await import('/src/audio/demo.ts');
+  const { syntheticClip } = await import('/tests/helpers/clip.ts');
   const { parseApo } = await import('/src/dsp/apo.ts');
   const { EXAMPLE } = await import('/src/lib/example.ts');
   const { voicingBands } = await import('/src/dsp/voicing.ts');
@@ -139,10 +148,10 @@ async function loudnessRender(rate) {
   const { bands: compressed } = compress(voiced, { count: 5, mode: 'balanced', limit: true });
   const versions = { original: [], corrected, voiced, compressed };
   // As loud as a modern master: peaks right at full scale.
-  const clip = demoClip(rate);
+  const clip = syntheticClip(rate);
   const top = Math.max(...clip.map((c) => c.reduce((m, x) => Math.max(m, Math.abs(x)), 0)));
   const channels = clip.map((c) => cutLoop(c.map((x) => (x / top) * 0.99), rate, 3.1, 11.4));
-  const levels = matchLevels(measure(channels, rate, Object.values(versions)));
+  const levels = matchLevels(measure(channels, rate, Object.values(versions), true));
   const pack = (data) => {
     const bytes = new Uint8Array(data.buffer);
     let text = '';
@@ -154,8 +163,8 @@ async function loudnessRender(rate) {
     for (const [i, id] of Object.keys(versions).entries()) {
       const ctx = new OfflineAudioContext(2, channels[0].length * 2, rate);
       const program = {
-        channels,
-        sampleRate: rate,
+        buffer: toBuffer(channels, rate),
+        loop: true,
         versions: Object.entries(versions).map(([key, bands], k) => ({
           id: key,
           bands,
@@ -194,8 +203,8 @@ async function continuity() {
 
   const music = tone(5, [100, 1000]);
   const program = {
-    channels: [music],
-    sampleRate: rate,
+    buffer: toBuffer([music], rate),
+    loop: true,
     versions: [
       { id: 'one', bands: [], gain: 0 },
       { id: 'two', bands: [{ type: 'LSC', freq: 300, gain: 9, q: 0.7 }, { type: 'PK', freq: 1000, gain: -8, q: 1 }], gain: -3 },
@@ -250,7 +259,7 @@ async function continuity() {
   for (const [name, from, to] of [['middle', 1.01, 2.247], ['to the end', 3.3, 6], ['whole track', 0, 6], ['shortest', 2.2, 3.2]]) {
     const play = async (samples) => {
       const ctx = new OfflineAudioContext(1, rate * 14, rate);
-      const one = { channels: [samples], sampleRate: rate, versions: [{ id: 'one', bands: [], gain: 0 }] };
+      const one = { buffer: toBuffer([samples], rate), loop: true, versions: [{ id: 'one', bands: [], gain: 0 }] };
       buildDeck(ctx, one, 'one', ctx.destination).source.start();
       return (await ctx.startRendering()).getChannelData(0);
     };
@@ -272,13 +281,59 @@ async function continuity() {
   };
 }
 
+/** A song of 200 seconds and a section of 190, both past the old limit of 180, rendered to the end. */
+async function longRender() {
+  const { buildDeck } = await import('/src/audio/player.ts');
+  const { cutLoop } = await import('/src/audio/loop.ts');
+  const rate = 48000;
+  const seconds = 200;
+  // The pitch rises all the time, so every moment of it is different.
+  const song = new Float32Array(seconds * rate);
+  for (let i = 0; i < song.length; i++) {
+    const t = i / rate;
+    song[i] = 0.5 * Math.sin(2 * Math.PI * (200 * t + 2 * t * t));
+  }
+  const versions = [
+    { id: 'one', bands: [], gain: 0 },
+    { id: 'two', bands: [{ type: 'PK', freq: 900, gain: 9, q: 1 }], gain: -6 },
+  ];
+  const render = async (samples, loop, length, switches) => {
+    const ctx = new OfflineAudioContext(1, length * rate, rate);
+    const deck = buildDeck(ctx, { buffer: toBuffer([samples], rate), loop, versions }, 'one', ctx.destination);
+    deck.source.start();
+    for (const [time, id] of switches) void ctx.suspend(time).then(() => (deck.select(id), ctx.resume()));
+    return (await ctx.startRendering()).getChannelData(0);
+  };
+  const apart = (x, y, from, to, shift = 0) => {
+    let max = 0;
+    for (let i = from * rate; i < to * rate; i++) max = Math.max(max, Math.abs(x[i] - (y[i - shift] ?? 0)));
+    return max;
+  };
+  const once = await render(song, false, seconds + 3, [[100, 'two'], [170, 'one']]);
+  const endless = await render(song, true, seconds + 3, []);
+  const section = cutLoop(song, rate, 5, 195);
+  const looped = await render(section, true, 203, []);
+  return {
+    before: apart(once, song, 0, 100),
+    other: apart(once, song, 110, 170),
+    after: apart(once, song, 171, seconds),
+    tail: apart(once, [], seconds, seconds + 3),
+    repeats: apart(endless, [], seconds, seconds + 3),
+    sectionFrames: section.length,
+    sectionRound: apart(looped, looped, 191, 203, section.length),
+  };
+}
+
 /** Loudness and true peak from ffmpeg, which shares no code with the app. */
 function ffmpegLevels(dir, rate, pcm) {
   const file = join(dir, 'render.f32');
   writeFileSync(file, Buffer.from(pcm, 'base64'));
+  return fileLevels(file, ['-f', 'f32le', '-ar', String(rate), '-ac', '2']);
+}
+function fileLevels(file, format = []) {
   const { stderr, status } = spawnSync(
     'ffmpeg',
-    ['-hide_banner', '-nostdin', '-f', 'f32le', '-ar', String(rate), '-ac', '2', '-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'],
+    ['-hide_banner', '-nostdin', ...format, '-i', file, '-af', 'ebur128=peak=true', '-f', 'null', '-'],
     { encoding: 'utf8', maxBuffer: 2 ** 26 },
   );
   const summary = stderr.slice(stderr.lastIndexOf('Summary:'));
@@ -291,6 +346,7 @@ function ffmpegLevels(dir, rate, pcm) {
 async function signalChecks(name, browser, url, dir) {
   const page = await browser.newPage();
   await page.addInitScript(muteOutput);
+  await page.addInitScript(addBufferHelper);
   await page.goto(url);
   for (const r of await page.evaluate(responses)) {
     const label = `${name} response ${r.name} at ${r.rate} Hz`;
@@ -325,15 +381,27 @@ async function signalChecks(name, browser, url, dir) {
     check(`${name} loop ${l.name} repeats exactly`, l.repeat < 1e-6, `${l.frames} samples`);
   }
   check(`${name}: a loop without a seam is caught`, c.loops.some((l) => l.naive > 5), c.loops.map((l) => round(l.naive, 1)).join(', '));
+
+  const long = await page.evaluate(longRender);
+  check(`${name} 200 s song plays exactly, also from 180 s to its end`, long.before < 1e-6 && long.after < 1e-4, `differences ${long.before.toExponential(1)} and ${long.after.toExponential(1)}`);
+  check(`${name} 200 s song: another version is caught as different`, long.other > 0.1, round(long.other));
+  check(`${name} 200 s song is silent after its end`, long.tail < 1e-3, long.tail.toExponential(1));
+  check(`${name} 200 s song: one that starts over is caught`, long.repeats > 0.1, round(long.repeats));
+  check(`${name} loops a section of 190 s`, long.sectionFrames === 190 * 48000 && long.sectionRound < 1e-6, `${long.sectionFrames} samples`);
   await page.close();
 }
 
 /* ---------- The finished page ---------- */
 
-/** A 40 second stereo file at 44.1 kHz: two tones that swell, plus a beat. */
-function syntheticWav(dir) {
+const LONG_SECONDS = 200;
+const STEP_SECONDS = 10;
+/** The long file has a new pitch every ten seconds, so the sound itself tells the place. */
+const pitchAt = (t) => 400 + 40 * Math.floor(t / STEP_SECONDS);
+
+/** A 40 second stereo file at 44.1 kHz: two steady tones plus a beat. Or a longer one with another tone in it. */
+function syntheticWav(dir, name = 'synthetic-private-name.wav', seconds = 40, tone = () => 440) {
   const rate = 44100;
-  const frames = rate * 40;
+  const frames = rate * seconds;
   const data = Buffer.alloc(44 + frames * 4);
   data.write('RIFF', 0);
   data.writeUInt32LE(36 + frames * 4, 4);
@@ -351,11 +419,11 @@ function syntheticWav(dir) {
     const t = i / rate;
     const beat = Math.sin(2 * Math.PI * 60 * t) * Math.exp(-(t % 0.5) * 12);
     for (const side of [0, 1]) {
-      const x = 0.35 * beat + 0.3 * Math.sin(2 * Math.PI * (440 + side) * t) + 0.25 * Math.sin(2 * Math.PI * 3100 * t);
+      const x = 0.35 * beat + 0.3 * Math.sin(2 * Math.PI * (tone(t) + side) * t) + 0.25 * Math.sin(2 * Math.PI * 3100 * t);
       data.writeInt16LE(Math.round(x * 32767), 44 + i * 4 + side * 2);
     }
   }
-  const file = join(dir, 'synthetic-private-name.wav');
+  const file = join(dir, name);
   writeFileSync(file, data);
   return file;
 }
@@ -395,6 +463,161 @@ const tapLevels = () => {
   }
   return { peak, rms: Math.sqrt(sum / data.length), state: window.__tap.context.state, rate: window.__tap.context.sampleRate };
 };
+
+/** Strongest frequency between 300 and 1300 Hz. */
+const tapPitch = () => {
+  const tap = window.__tap;
+  const data = new Float32Array(tap.frequencyBinCount);
+  tap.smoothingTimeConstant = 0;
+  tap.getFloatFrequencyData(data);
+  const width = tap.context.sampleRate / tap.fftSize;
+  let best = Math.ceil(300 / width);
+  for (let i = best; i < 1300 / width; i++) if (data[i] > data[best]) best = i;
+  return best * width;
+};
+const songPlace = () => ({
+  at: document.querySelector('.song-place input')?.valueAsNumber ?? parseFloat(document.querySelector('.wave-playhead').style.left) * 2,
+  playing: document.querySelector('.transport .button.sounding') !== null,
+  clock: performance.now() / 1000,
+});
+
+/** Says what is wrong with a run that should go from one place to the end of the song without a jump. */
+function runProblems(places, from) {
+  const problems = [];
+  if (Math.abs(places[0].at - from) > 1.5) problems.push(`began at ${round(places[0].at, 1)}`);
+  if (places.at(-1).at < LONG_SECONDS - 1.5) problems.push(`ended at ${round(places.at(-1).at, 1)}`);
+  places.forEach((p, i) => {
+    const last = places[i - 1];
+    if (last && Math.abs(p.at - last.at - (p.clock - last.clock)) > 0.3) problems.push(`jump at ${round(p.at, 1)}`);
+    const into = p.at % STEP_SECONDS;
+    if (into > 1.2 && into < 9.5 && Math.abs(p.pitch - pitchAt(p.at)) > 4) problems.push(`${Math.round(p.pitch)} Hz at ${round(p.at, 1)}`);
+  });
+  return problems;
+}
+
+/** The whole of a song longer than three minutes, in real time, with switches on the way. */
+async function longChecks(name, browser, address, { longWav, trialOrder }, full) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
+  await context.addInitScript(muteOutput);
+  const page = await context.newPage();
+  const button = (label) => page.getByRole('button', { name: label });
+  const radio = (label) => page.getByRole('radio', { name: label });
+  const matched = () => page.locator('.match').filter({ hasText: /Matched at/ }).waitFor({ timeout: 60000 });
+  const seek = async (to) => {
+    const { x, y, width, height } = await page.locator('.wave').boundingBox();
+    await page.mouse.click(x + (width * to) / LONG_SECONDS, y + height / 2);
+  };
+  const follow = async (until, each = () => {}) => {
+    const places = [];
+    while (places.length < 400) {
+      const pitch = await page.evaluate(tapPitch);
+      const place = await page.evaluate(songPlace);
+      if (!place.playing) break;
+      places.push({ ...place, pitch });
+      await each(place.at);
+      if (until && places.length >= until) break;
+      await page.waitForTimeout(place.at > LONG_SECONDS - 5 ? 200 : 1000);
+    }
+    return places;
+  };
+
+  // Without any EQ the other versions are disabled, with no advice around them.
+  await page.goto(`${address}#/tools/listen`);
+  const choices = await page.getByRole('main').getByRole('button').allTextContents();
+  check(`${name} offers a file and nothing else`, choices.join() === 'Choose a music file', choices.join(', '));
+  await page.getByTestId('music-file').setInputFiles(longWav);
+  const began = Date.now();
+  await matched();
+  const took = Date.now() - began;
+  const off = await page.locator('.versions input').evaluateAll((all) => all.map((e) => e.disabled));
+  const around = await page.getByRole('main').getByRole('button').allTextContents();
+  check(`${name} disables versions without an EQ and gives no advice`, off.join() === 'false,true,true,true' && around.join() === 'Replace,Remove,Play,Restart' && (await page.locator('main details').count()) === 0, around.join(', '));
+
+  await page.getByRole('navigation').getByRole('button', { name: 'Compress', exact: true }).click();
+  await radio('Paste text').check();
+  await button('Load synthetic example').click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Listen', exact: true }).click();
+  await matched();
+  await page.waitForFunction(() => !document.querySelectorAll('.versions input')[1].disabled, null, { timeout: 60000 });
+  check(`${name} chooses the whole song first`, await radio('Whole song').isChecked(), `read and measured in ${took} ms`);
+  const lufs = Number(/Matched at ([+−-]?[\d.]+)/.exec(await page.locator('.match').textContent())[1].replace('−', '-'));
+  const gain = Number(/([+−-]?[\d.]+) dB/.exec(await page.locator('.versions small').first().textContent())[1].replace('−', '-'));
+  const truth = fileLevels(longWav).lufs;
+  check(`${name} whole song loudness agrees with ffmpeg`, Math.abs(truth + gain - lufs) <= 0.2, `file ${truth}, gain ${gain}, matched ${lufs} LUFS`);
+
+  // From the first second to the last, or from shortly before three minutes.
+  const from = full ? 0 : 172;
+  if (from) await seek(from);
+  await button('Play').click();
+  await page.waitForTimeout(700);
+  const marks = [[60, 1], [120, 0], [179, 1], [185, 0], [190, 1]].filter(([at]) => at > from);
+  let switched = 0;
+  const places = await follow(0, async (at) => {
+    if (switched < marks.length && at >= marks[switched][0]) await page.locator('.versions input').nth(marks[switched++][1]).check();
+  });
+  const problems = runProblems(places, from);
+  const late = places.filter((p) => p.at > 180).length;
+  check(
+    `${name} plays from ${from} s across 180 s to the end while switching`,
+    problems.length === 0 && late > 5 && switched === marks.length,
+    problems.slice(0, 4).join(', ') || `${places.length} places, ${late} after 180 s, last ${round(places.at(-1).at, 1)} s, ${switched} switches, ${round(places.at(-1).clock - places[0].clock, 1)} s on the clock`,
+  );
+  const ended = await page.evaluate(songPlace);
+  check(`${name} stops at the end and goes back to the start`, !ended.playing && ended.at === 0 && (await button('Play').isEnabled()));
+
+  // ABX in the song: every trial begins at the place that was chosen, here past three minutes.
+  await seek(185);
+  await page.getByRole('radio', { name: '8', exact: true }).check();
+  await page.getByRole('textbox', { name: /Order code/ }).fill('5EED');
+  await button('Start blind test').click();
+  const order = trialOrder(0x5eed, 8);
+  const starts = [];
+  for (let i = 0; i < 8; i++) {
+    await page.getByText(`Trial ${i + 1} of 8`).waitFor();
+    starts.push((await page.evaluate(songPlace)).at);
+    for (const slot of ['A', 'B', 'X']) {
+      await button(`Hear ${slot}`).click();
+      await page.waitForTimeout(150);
+    }
+    await button(`X is ${'AB'[order[i]]}`).click();
+  }
+  check(`${name} ABX works in the whole song`, await page.getByText('8 of 8 right').isVisible());
+  check(`${name} ABX trials start over past 180 s`, starts.every((at) => at >= 184 && at < 187), starts.map((at) => round(at, 1)).join(', '));
+  await button('Close').click();
+
+  // Over to the loop and back while the music runs.
+  await seek(75);
+  await button('Play').click();
+  await radio('Loop a section').check();
+  await page.locator('.song-place').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.querySelector('.match').textContent.startsWith('Matched'), null, { timeout: 60000 });
+  await page.waitForTimeout(800);
+  const inLoop = await page.evaluate(songPlace);
+  check(`${name} changes to the loop without stopping`, inLoop.playing && inLoop.at >= 67 && inLoop.at <= 87, `${round(inLoop.at, 1)} s`);
+  await page.getByRole('slider', { name: 'Start' }).fill('181');
+  await page.getByRole('slider', { name: 'End' }).fill('184');
+  await page.waitForTimeout(300);
+  await matched();
+  await page.waitForTimeout(800);
+  const rounds = await follow(8);
+  const wraps = rounds.filter((p, i) => i > 0 && p.at < rounds[i - 1].at).length;
+  check(`${name} loops a section chosen past 180 s`, wraps >= 2 && rounds.every((p) => p.at >= 180.9 && p.at <= 184.1 && Math.abs(p.pitch - pitchAt(p.at)) < 4), `${wraps} wraps`);
+  check(`${name}: a loop is caught as not playing through`, runProblems(rounds, 181).length > 0, runProblems(rounds, 181)[0]);
+  await radio('Whole song').check();
+  await page.waitForFunction(() => document.querySelector('.song-place input')?.disabled === false, null, { timeout: 60000 });
+  await page.waitForTimeout(300);
+  const back = await page.evaluate(songPlace);
+  check(`${name} changes back to the song at the same moment`, back.playing && back.at >= 180.9 && back.at < 187, `${round(back.at, 1)} s`);
+  await button('Pause').click();
+  await radio('Loop a section').check();
+  await page.getByRole('slider', { name: 'Start' }).fill('3');
+  await page.getByRole('slider', { name: 'End' }).fill('199');
+  await page.waitForTimeout(300);
+  await matched();
+  const ends = await page.locator('.section-ends output').allTextContents();
+  check(`${name} accepts a section longer than three minutes`, ends.join() === '0:03.0,3:19.0', ends.join(' to '));
+  await context.close();
+}
 
 async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
@@ -442,7 +665,10 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
   const volume = page.getByRole('slider', { name: /Volume/ });
   check(`${name} starts at 10% volume`, (await volume.inputValue()) === '0.1');
   check(`${name} compressed version waits for its own fit`, await version(/Compressed/).isDisabled());
+  await tool('Compress');
   await button('Compress to 5 bands').click();
+  await page.getByRole('heading', { name: 'Result' }).waitFor({ timeout: 30000 });
+  await tool('Listen');
   await page.waitForFunction(() => !document.querySelectorAll('.versions input')[3].disabled, null, { timeout: 30000 });
   await matched();
   const gains = await page.locator('.versions small').allTextContents();
@@ -465,6 +691,7 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
   check(`${name} keeps playing while switching`, await button('Pause').isVisible());
 
   // A one second loop runs past its end many times and the playhead stays inside.
+  await page.getByRole('radio', { name: 'Loop a section' }).check();
   await page.getByRole('slider', { name: 'Start' }).fill('12');
   await page.getByRole('slider', { name: 'End' }).fill('13');
   await page.waitForTimeout(300);
@@ -540,6 +767,13 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
       const problems = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff))];
       check(`${name} layout ${width}x${height} ${lang} fits`, problems.length === 0, [...new Set(problems)].slice(0, 4).join(', '));
       await shoot(`listen-${width}-${lang}`);
+      await page.getByRole('radio', { name: lang === 'en' ? 'Whole song' : '整首歌' }).check();
+      await page.locator('.song-place').waitFor();
+      const inSong = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff))];
+      check(`${name} layout ${width}x${height} ${lang} fits with the whole song`, inSong.length === 0, [...new Set(inSong)].slice(0, 4).join(', '));
+      await shoot(`song-${width}-${lang}`);
+      // The test below runs in the song on one half of the layouts and in the loop on the other.
+      if (lang === 'en') await page.getByRole('radio', { name: 'Loop a section' }).check();
       await button(lang === 'en' ? 'Start blind test' : '开始盲听').click();
       const inTest = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff))];
       check(`${name} layout ${width}x${height} ${lang} fits during a test`, inTest.length === 0, [...new Set(inTest)].slice(0, 4).join(', '));
@@ -551,6 +785,7 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
       check(`${name} layout ${width}x${height} ${lang} fits with results`, after.length === 0, [...new Set(after)].slice(0, 4).join(', '));
       await shoot(`result-${width}-${lang}`);
       await button(lang === 'en' ? 'Close' : '关闭').click();
+      if (lang === 'zh') await page.getByRole('radio', { name: '循环片段' }).check();
       if (lang === 'zh') await button('Switch to English').click();
     }
   }
@@ -578,15 +813,17 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
   check(`${name} guided flow opens`, await page.getByRole('heading', { name: 'Get your headphones ready' }).isVisible());
   await page.goto(`${address}#/tools/listen`);
   await page.reload();
-  check(`${name} a reload forgets the music`, await button('Choose a music file').isVisible());
-  await button('Use a synthetic clip').click();
+  // The page draws itself after it has loaded, sometimes a moment after this script goes on.
+  await page.locator('main .panel').waitFor();
+  check(`${name} a reload forgets the music`, (await button('Choose a music file').isVisible()) && (await page.locator('.track-name').count()) === 0);
+  await page.getByTestId('music-file').setInputFiles(wav);
   await matched();
   check(`${name} a reload starts quiet again`, (await page.getByRole('slider', { name: /Volume/ }).inputValue()) === '0.1');
   const broken = join(dir, 'broken.mp3');
   writeFileSync(broken, 'this is not audio');
   await page.getByTestId('music-file').setInputFiles(broken);
   await page.getByRole('alert').waitFor();
-  check(`${name} an unreadable file is refused and the old one stays`, await page.getByText('Synthetic clip').isVisible());
+  check(`${name} an unreadable file is refused and the old one stays`, await page.getByText('synthetic-private-name.wav').isVisible());
 
   check(`${name} asks no other address for anything`, outside.length === 0, outside.join(', '));
   check(`${name} runs without errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
@@ -605,6 +842,7 @@ check(
 );
 const dir = mkdtempSync(join(tmpdir(), 'sweepeq-listen-'));
 const wav = syntheticWav(dir);
+const longWav = syntheticWav(dir, 'synthetic-long.wav', LONG_SECONDS, pitchAt);
 const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false } });
 await server.listen();
 const { trialOrder } = await server.ssrLoadModule('/src/lib/blindtest.ts');
@@ -618,7 +856,11 @@ try {
     browsers.push(browser);
     await signalChecks(name, browser, server.resolvedUrls.local[0], dir);
     await pageChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { dir, trialOrder, wav });
-    if (site) await pageChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { dir, trialOrder, wav });
+    await longChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { longWav, trialOrder }, true);
+    if (site) {
+      await pageChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { dir, trialOrder, wav });
+      await longChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { longWav, trialOrder }, false);
+    }
   }
 } catch (error) {
   failures.push(`stopped early: ${error.message.split('\n')[0]}`);

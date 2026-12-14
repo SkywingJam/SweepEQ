@@ -128,7 +128,7 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
             onRun={app.run}
           />
         )}
-        {tool === 'listen' && <ListenStage app={app} onTool={open} />}
+        {tool === 'listen' && <ListenStage app={app} />}
       </main>
 
       <footer className="tool-foot">{t.privacy}</footer>
