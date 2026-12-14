@@ -1720,6 +1720,21 @@ textarea::placeholder {
   margin-left: -1px;
   background: var(--ink);
 }
+.play-range {
+  margin-bottom: 12px;
+}
+.song-place {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+.song-place span {
+  min-width: 13ch;
+  font: 500 14px/1 var(--mono);
+  text-align: right;
+}
 .section-ends {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1803,42 +1818,8 @@ textarea::placeholder {
 .versions .off kbd {
   visibility: hidden;
 }
-.missing {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 15px;
-}
-.missing ul {
-  list-style: none;
-}
-.missing .link {
-  margin-left: 10px;
-}
-.missing .link svg.lucide {
-  width: 15px;
-  height: 15px;
-  margin: 0 4px -2px 0;
-}
-.limits {
+.version-source {
   margin-top: 14px;
-  color: var(--muted);
-  font-size: 14px;
-}
-.limits summary {
-  width: fit-content;
-  min-height: 32px;
-  color: var(--tint);
-  font-weight: 500;
-  cursor: pointer;
-}
-.limits ul {
-  display: grid;
-  gap: 6px;
-  max-width: 75ch;
-  padding: 4px 0 0 18px;
 }
 
 /* Blind test with music */

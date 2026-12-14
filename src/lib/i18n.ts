@@ -6,7 +6,7 @@ import type { Region } from './freq';
 import type { Lang } from './prefs';
 import type { TestKind } from './blindtest';
 import type { Tool } from './route';
-import { MAX_SECTION, type TrackError } from './useTrack';
+import type { TrackError } from './useTrack';
 import type { VersionId } from './versions';
 
 export interface Dict {
@@ -129,17 +129,18 @@ export interface Dict {
     title: string;
     intro: string;
     choose: string;
-    demo: string;
     local: string;
     reading: string;
-    demoName: string;
     replace: string;
     remove: string;
     errors: Record<TrackError, string>;
+    range: string;
+    whole: string;
+    loop: string;
+    position: string;
     section: string;
     from: string;
     to: string;
-    seconds: (n: string) => string;
     sectionHint: string;
     pause: string;
     restart: string;
@@ -147,21 +148,10 @@ export interface Dict {
     version: string;
     versions: Record<VersionId, string>;
     bands: (n: number) => string;
-    missing: {
-      corrected: string;
-      blocked: string;
-      voiced: string;
-      compressed: string;
-      sweep: string;
-      paste: string;
-      voicing: string;
-    };
     measuring: string;
     matched: (lufs: string, peak: string) => string;
     tooQuiet: string;
     measureFailed: string;
-    how: string;
-    limits: string[];
     test: {
       title: string;
       kind: string;
@@ -426,12 +416,10 @@ const en: Dict = {
   },
   listen: {
     title: 'Compare with your own music',
-    intro: 'Loop a part of a song and switch between versions while it plays. All of them are brought to the same loudness.',
+    intro: 'Play a whole song or loop a part of it, and switch between versions while it plays. All of them are brought to the same loudness.',
     choose: 'Choose a music file',
-    demo: 'Use a synthetic clip',
     local: 'The file is only read into memory. It is not uploaded and not saved, and it is gone when you close the page.',
     reading: 'Reading the file…',
-    demoName: 'Synthetic clip',
     replace: 'Replace',
     remove: 'Remove',
     errors: {
@@ -440,37 +428,24 @@ const en: Dict = {
       short: 'This file is shorter than one second.',
       long: 'This file is longer than 20 minutes. Pick a single song.',
     },
+    range: 'What to play',
+    whole: 'Whole song',
+    loop: 'Loop a section',
+    position: 'Position in the song',
     section: 'Looped section',
     from: 'Start',
     to: 'End',
-    seconds: (n) => `${n} s`,
-    sectionHint: `Loops from 1 second to ${MAX_SECTION / 60} minutes. Tap the waveform to move the section there.`,
+    sectionHint: 'Tap the waveform to move the section there.',
     pause: 'Pause',
     restart: 'Restart',
     source: 'Correction from',
     version: 'Version',
     versions: { original: 'Original', corrected: 'Corrected', voiced: 'With voicing', compressed: 'Compressed' },
     bands: (n) => `${n} ${n === 1 ? 'band' : 'bands'}`,
-    missing: {
-      corrected: 'No correction to compare yet.',
-      blocked: 'Some lines of the pasted EQ need fixing first.',
-      voiced: 'The voicing is centred, so it changes nothing.',
-      compressed: 'Not compressed yet.',
-      sweep: 'Do a listening test',
-      paste: 'Paste an EQ',
-      voicing: 'Adjust the voicing',
-    },
     measuring: 'Matching the loudness…',
     matched: (lufs, peak) => `Matched at ${lufs} LUFS. Highest peak ${peak} dBFS before the volume control.`,
-    tooQuiet: 'This section is too quiet to measure, so the versions are not matched.',
+    tooQuiet: 'This music is too quiet to measure, so the versions are not matched.',
     measureFailed: 'The loudness could not be measured.',
-    how: 'How the matching works, and what it cannot do',
-    limits: [
-      'Each version of the section is measured with the integrated loudness of ITU-R BS.1770, then set to one shared value that is never above the original. No limiter is used.',
-      'The shared value leaves every version at least 1 dB below full scale, peaks between samples included. A strong boost therefore makes all versions quieter.',
-      'The measurement is an average for typical listeners. It knows nothing about your ears, your headphones or your volume. At low volume the ear hears less bass than it assumes, so a version with more bass can still seem louder or quieter.',
-      'It is one number for the whole section. Single moments can still differ, above all when the music changes a lot. Pick an even section and match again for another one.',
-    ],
     test: {
       title: 'Blind test',
       kind: 'Question',
@@ -486,7 +461,7 @@ const en: Dict = {
       codeHint: 'Optional. Leave it empty for a new random order.',
       codeBad: 'The code has up to eight characters, 0 to 9 and A to F.',
       start: 'Start blind test',
-      wait: 'This needs two versions to compare. Make a correction or adjust the voicing first.',
+      wait: 'This needs two versions to compare.',
       trial: (current, total) => `Trial ${current} of ${total}`,
       ask: { abx: 'Is X the same as A or as B?', ab: 'Which one do you prefer?' },
       play: 'Hear',
@@ -793,12 +768,10 @@ const zh: Dict = {
   },
   listen: {
     title: '用自己的音乐对比',
-    intro: '循环播放歌曲中的一段，边听边切换版本。各版本会自动调到同样的响度。',
+    intro: '播放整首歌，或循环其中一段，边听边切换版本。各版本会自动调到同样的响度。',
     choose: '选择音乐文件',
-    demo: '用合成片段试试',
     local: '文件只读进内存，不上传、不保存，关掉页面就没了。',
     reading: '正在读取文件…',
-    demoName: '合成片段',
     replace: '换一首',
     remove: '移除',
     errors: {
@@ -807,37 +780,24 @@ const zh: Dict = {
       short: '音频不到 1 秒。',
       long: '音频超过 20 分钟，请选单首歌曲。',
     },
+    range: '播放方式',
+    whole: '整首歌',
+    loop: '循环片段',
+    position: '播放位置',
     section: '循环的片段',
     from: '起点',
     to: '终点',
-    seconds: (n) => `${n} 秒`,
-    sectionHint: `片段可以是 1 秒到 ${MAX_SECTION / 60} 分钟。点一下波形，片段会移到那里。`,
+    sectionHint: '点一下波形，片段会移到那里。',
     pause: '暂停',
     restart: '从头播放',
     source: '修正来自',
     version: '版本',
     versions: { original: '原始', corrected: '修正后', voiced: '调风格后', compressed: '压缩后' },
     bands: (n) => `${n} 段`,
-    missing: {
-      corrected: '还没有可以对比的修正。',
-      blocked: '粘贴的 EQ 里有几行需要先修改。',
-      voiced: '风格停在中间，没有改变声音。',
-      compressed: '还没有压缩。',
-      sweep: '去做听音测试',
-      paste: '粘贴 EQ',
-      voicing: '去调风格',
-    },
     measuring: '正在匹配响度…',
     matched: (lufs, peak) => `已匹配到 ${lufs} LUFS。音量控制之前，最高峰值 ${peak} dBFS。`,
-    tooQuiet: '这一段太安静，测不出响度，各版本没有匹配。',
+    tooQuiet: '声音太小，测不出响度，各版本没有匹配。',
     measureFailed: '没能测出响度。',
-    how: '响度是怎么匹配的，有哪些做不到',
-    limits: [
-      '按 ITU-R BS.1770 的综合响度测量这一段的每个版本，再统一调到同一个数值。这个数值不会高于原始版本，也不用限幅器。',
-      '这个数值保证每个版本离满刻度至少 1 dB，采样点之间的峰值也算在内。所以 EQ 提升得多时，所有版本都会变轻。',
-      '测量用的是一般听众的平均模型，不了解你的耳朵、耳机和音量。小音量时人耳对低音更不敏感，所以低音多的版本听起来仍可能偏响或偏轻。',
-      '整段只有一个响度值，某些瞬间仍可能有差别，音乐起伏大时更明显。请尽量选平稳的片段；换片段后会重新匹配。',
-    ],
     test: {
       title: '盲听测试',
       kind: '想知道什么',
@@ -853,7 +813,7 @@ const zh: Dict = {
       codeHint: '可以不填，不填就用新的随机顺序。',
       codeBad: '顺序码最多 8 位，只含 0 到 9 和 A 到 F。',
       start: '开始盲听',
-      wait: '需要两个版本才能比较。请先做出修正，或者调一下风格。',
+      wait: '需要两个版本才能比较。',
       trial: (current, total) => `第 ${current} 次，共 ${total} 次`,
       ask: { abx: 'X 和 A 一样，还是和 B 一样？', ab: '你更喜欢哪一个？' },
       play: '听',

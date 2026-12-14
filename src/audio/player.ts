@@ -1,15 +1,9 @@
 import { SAMPLE_RATE, type Band } from '../dsp/bands';
 import { sections } from '../dsp/biquad';
 import { DEFAULT_VOLUME } from './engine';
+import { cutLoop } from './loop';
 
-/** Audio held in memory for this visit only. */
-export interface Track {
-  channels: Float32Array<ArrayBuffer>[];
-  sampleRate: number;
-  seconds: number;
-}
-
-/** One way to hear the loop: its filters and the gain that matches its loudness. */
+/** One way to hear the music: its filters and the gain that matches its loudness. */
 export interface Version {
   id: string;
   bands: readonly Band[];
@@ -17,9 +11,10 @@ export interface Version {
 }
 
 export interface Program {
-  /** The loop, already cut. */
-  channels: Float32Array<ArrayBuffer>[];
-  sampleRate: number;
+  /** A whole track, or a section that was already cut. */
+  buffer: AudioBuffer;
+  /** Whether it repeats, or plays once and stops at its end. */
+  loop: boolean;
   versions: Version[];
 }
 
@@ -35,6 +30,10 @@ const RELEASE_SECONDS = 0.15;
 const SUSPEND_DELAY_MS = 400;
 const MAX_CHANNELS = 2;
 
+/** Read them again for every use: a browser may empty the arrays once the buffer has been played. */
+export const channelsOf = (buffer: AudioBuffer): Float32Array<ArrayBuffer>[] =>
+  Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+
 export interface Deck {
   source: AudioBufferSourceNode;
   /** Fades to another version while the music runs on. */
@@ -43,18 +42,16 @@ export interface Deck {
 }
 
 /**
- * Runs the loop through every version at once and lets one of them through.
+ * Runs the music through every version at once and lets one of them through.
  * Switching moves two gains along the same exponential curve. They always add
  * up to one, so the change neither interrupts the music nor gets louder than
  * the louder of the two versions.
  */
 export function buildDeck(ctx: BaseAudioContext, program: Program, selected: string, output: AudioNode): Deck {
-  const { channels, sampleRate, versions } = program;
-  const buffer = ctx.createBuffer(channels.length, channels[0]!.length, sampleRate);
-  channels.forEach((samples, i) => buffer.copyToChannel(samples, i));
+  const { buffer, loop, versions } = program;
   const source = ctx.createBufferSource();
   source.buffer = buffer;
-  source.loop = true;
+  source.loop = loop;
   const level = (version: Version, id: string) => (version.id === id ? 10 ** (version.gain / 20) : 0);
   const gates = versions.map((version) => {
     let last: AudioNode = source;
@@ -91,14 +88,14 @@ const newContext = (): AudioContext => {
   }
 };
 
-/** Plays the user's own music in a loop through one of several equalizers. */
+/** Plays the user's own music through one of several equalizers. */
 export class MusicPlayer {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private voice: Voice | null = null;
   private program: Program | null = null;
   private selected = '';
-  /** Where to carry on after a pause, in seconds from the start of the loop. */
+  /** Where to carry on after a pause, in seconds from the start of what is played. */
   private resumeAt = 0;
   private suspendTimer: ReturnType<typeof setTimeout> | undefined;
   private listeners = new Set<() => void>();
@@ -128,33 +125,38 @@ export class MusicPlayer {
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.level, this.ctx.currentTime, FADE);
   }
 
-  /** The rate that decoded audio will have. */
-  get sampleRate(): number {
-    return this.context().ctx.sampleRate;
-  }
-
   /** Reads an audio file into memory. Anything beyond stereo is mixed down. */
-  async decode(data: ArrayBuffer): Promise<Track> {
+  async decode(data: ArrayBuffer): Promise<AudioBuffer> {
     const { ctx } = this.context();
-    let buffer = await ctx.decodeAudioData(data);
-    if (buffer.numberOfChannels > MAX_CHANNELS) {
-      const mix = new OfflineAudioContext(MAX_CHANNELS, buffer.length, buffer.sampleRate);
-      const source = mix.createBufferSource();
-      source.buffer = buffer;
-      source.connect(mix.destination);
-      source.start();
-      buffer = await mix.startRendering();
-    }
-    return {
-      channels: Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)),
-      sampleRate: buffer.sampleRate,
-      seconds: buffer.duration,
-    };
+    const buffer = await ctx.decodeAudioData(data);
+    if (buffer.numberOfChannels <= MAX_CHANNELS) return buffer;
+    const mix = new OfflineAudioContext(MAX_CHANNELS, buffer.length, buffer.sampleRate);
+    const source = mix.createBufferSource();
+    source.buffer = buffer;
+    source.connect(mix.destination);
+    source.start();
+    return mix.startRendering();
   }
 
-  /** Replaces what is played. Music that is running fades over to the new loop. */
-  setProgram(program: Program | null, restart: boolean) {
-    const at = restart ? 0 : (this.position() ?? 0);
+  /** Copies a section out of a track so that it repeats without a click. */
+  cut(track: AudioBuffer, from: number, to: number): AudioBuffer {
+    const { sampleRate } = track;
+    const { ctx } = this.context();
+    let section: AudioBuffer | undefined;
+    channelsOf(track).forEach((samples, i) => {
+      const loop = cutLoop(samples, sampleRate, from, to);
+      section ??= ctx.createBuffer(track.numberOfChannels, loop.length, sampleRate);
+      section.copyToChannel(loop, i);
+    });
+    return section!;
+  }
+
+  /**
+   * Replaces what is played, from the given second or else from the same place.
+   * Music that is running fades over to it.
+   */
+  setProgram(program: Program | null, from?: number) {
+    const at = from ?? this.position() ?? 0;
     this.program = program;
     if (!program) {
       this.pause();
@@ -162,7 +164,7 @@ export class MusicPlayer {
       return;
     }
     if (!program.versions.some((v) => v.id === this.selected)) this.selected = program.versions[0]!.id;
-    this.resumeAt = at % loopSeconds(program);
+    this.resumeAt = at % program.buffer.duration;
     if (this.state.playing) this.play();
   }
 
@@ -171,7 +173,7 @@ export class MusicPlayer {
     this.voice?.deck.select(id);
   }
 
-  /** Starts or restarts, from the given second of the loop or from where it was paused. */
+  /** Starts or restarts, from the given second or from where it was paused. */
   play(from = this.resumeAt) {
     if (!this.program) return;
     clearTimeout(this.suspendTimer);
@@ -188,6 +190,7 @@ export class MusicPlayer {
       deck.source.onended = () => {
         deck.disconnect();
         env.disconnect();
+        if (this.voice === voice) this.finish();
       };
       deck.source.start(0, from);
       this.update({ playing: true, failed: false });
@@ -201,9 +204,28 @@ export class MusicPlayer {
     }
   }
 
+  /** Moves to the given second, whether the music runs or not. */
+  seek(to: number) {
+    if (!this.program) return;
+    const at = Math.min(Math.max(0, to), this.program.buffer.duration);
+    if (this.state.playing) this.play(at);
+    else this.resumeAt = at;
+  }
+
   pause() {
     this.resumeAt = this.position() ?? 0;
     this.release();
+    this.rest();
+  }
+
+  /** The music reached its own end, so the next start is from the beginning. */
+  private finish() {
+    this.voice = null;
+    this.resumeAt = 0;
+    this.rest();
+  }
+
+  private rest() {
     this.update({ playing: false, failed: false });
     clearTimeout(this.suspendTimer);
     this.suspendTimer = setTimeout(() => {
@@ -211,13 +233,15 @@ export class MusicPlayer {
     }, SUSPEND_DELAY_MS);
   }
 
-  /** Seconds from the start of the loop as heard right now, or null when nothing is loaded. */
+  /** Seconds from the start of what is played as heard right now, or null when nothing is loaded. */
   position(): number | null {
     if (!this.program) return null;
     if (!this.voice || !this.ctx) return this.resumeAt;
     const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0;
     const elapsed = Math.max(0, this.ctx.currentTime - latency - this.voice.startsAt);
-    return (this.voice.offset + elapsed) % loopSeconds(this.program);
+    const { buffer, loop } = this.program;
+    const at = this.voice.offset + elapsed;
+    return loop ? at % buffer.duration : Math.min(at, buffer.duration);
   }
 
   private context(): { ctx: AudioContext; master: GainNode } {
@@ -258,5 +282,3 @@ export class MusicPlayer {
     }
   }
 }
-
-const loopSeconds = ({ channels, sampleRate }: Program): number => channels[0]!.length / sampleRate;

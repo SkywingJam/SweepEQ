@@ -1,14 +1,14 @@
-import { pinkNoise } from './noise';
+import { pinkNoise } from '../../src/audio/noise';
 
-export const DEMO_SECONDS = 16;
+const CLIP_SECONDS = 16;
 /** Chord roots in Hz, four seconds each. */
 const ROOTS = [110, 87.31, 130.81, 98];
 const CHORD = [1, 2, 2.5, 3, 5];
 
-/** A synthetic stereo clip: plucked chords over quiet noise, so there is something in every range. */
-export function demoClip(sampleRate: number): Float32Array<ArrayBuffer>[] {
+/** A synthetic stereo clip for checks: plucked chords over quiet noise, so there is something in every range. */
+export function syntheticClip(sampleRate: number): Float32Array<ArrayBuffer>[] {
   const noise = pinkNoise(sampleRate);
-  const length = DEMO_SECONDS * sampleRate;
+  const length = CLIP_SECONDS * sampleRate;
   return [0, 1].map((side) => {
     const out = new Float32Array(length);
     for (let i = 0; i < length; i++) {

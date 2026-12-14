@@ -58,6 +58,18 @@ export class FakeNode {
   }
 }
 
+export const fakeBuffer = (numberOfChannels: number, length: number, sampleRate: number) => {
+  const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+  return {
+    numberOfChannels,
+    length,
+    sampleRate,
+    duration: length / sampleRate,
+    getChannelData: (i: number) => channels[i]!,
+    copyToChannel: (samples: Float32Array, i: number) => channels[i]!.set(samples),
+  } as unknown as AudioBuffer;
+};
+
 export class FakeContext {
   state = 'suspended';
   currentTime = 0;
@@ -86,7 +98,7 @@ export class FakeContext {
   createBiquadFilter = () => this.make('filter');
   createIIRFilter = () => this.make('iir');
   createWaveShaper = () => this.make('shaper');
-  createBuffer = () => ({ copyToChannel: () => {} });
+  createBuffer = fakeBuffer;
   of = (kind: string) => this.nodes.filter((n) => n.kind === kind);
   /** Sources that have started and have no stop scheduled. */
   get sounding() {
@@ -118,13 +130,9 @@ export function fakePlayer() {
         const samples = Float32Array.from({ length: FILE_SECONDS * ctx.sampleRate }, (_, i) =>
           0.2 * Math.sin(i * 0.31) + 0.1 * Math.sin(i * 0.013),
         );
-        return {
-          numberOfChannels: 1,
-          length: samples.length,
-          sampleRate: ctx.sampleRate,
-          duration: FILE_SECONDS,
-          getChannelData: () => samples,
-        };
+        const buffer = fakeBuffer(1, samples.length, ctx.sampleRate);
+        buffer.copyToChannel(samples, 0);
+        return buffer;
       },
     }) as unknown as AudioContext;
   });

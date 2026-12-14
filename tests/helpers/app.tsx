@@ -25,8 +25,8 @@ export class FakeWorker {
       if (this.dead || mode === 'hang') return;
       if (mode === 'crash') this.onerror?.();
       else if ('channels' in request) {
-        const { channels, sampleRate, versions } = request;
-        this.onmessage?.({ data: { ok: true, result: measure(channels, sampleRate, versions) } });
+        const { channels, sampleRate, versions, loops } = request;
+        this.onmessage?.({ data: { ok: true, result: measure(channels, sampleRate, versions, loops) } });
       } else this.onmessage?.({ data: { ok: true, result: compress(request.bands, request.options) } });
     });
   }

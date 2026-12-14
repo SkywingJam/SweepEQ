@@ -1,5 +1,5 @@
 import type { Band } from './bands';
-import { filterLoop, sections, type Section } from './biquad';
+import { cascade, sections, type Section } from './biquad';
 
 /** What the loudest version may reach, measured between the samples too. */
 export const CEILING_DB = -1;
@@ -7,7 +7,7 @@ export const CEILING_DB = -1;
 const BLOCK_SECONDS = 0.4;
 const ABSOLUTE_GATE = -70;
 const RELATIVE_GATE = -10;
-const SETTLE_SECONDS = 0.5;
+const SETTLE_SECONDS = 1;
 
 const toDb = (value: number): number => 20 * Math.log10(value);
 
@@ -35,24 +35,10 @@ export function kWeighting(sampleRate: number): Section[] {
   ];
 }
 
-/** Integrated loudness of mono or stereo audio in LUFS, with both gates. -Infinity for silence. */
-export function loudness(channels: readonly Float32Array[], sampleRate: number): number {
-  const weighting = kWeighting(sampleRate);
-  const settle = Math.round(SETTLE_SECONDS * sampleRate);
-  const step = Math.round((BLOCK_SECONDS * sampleRate) / 4);
-  const length = channels[0]?.length ?? 0;
-  const count = Math.floor(length / step);
-  const quarters = new Float64Array(count);
-  for (const channel of channels) {
-    const weighted = filterLoop(channel, weighting, settle);
-    for (let k = 0; k < count; k++) {
-      let sum = 0;
-      for (let i = k * step; i < (k + 1) * step; i++) sum += weighted[i]! ** 2;
-      quarters[k]! += sum / step;
-    }
-  }
+/** Integrated loudness in LUFS from the weighted power of each 100 ms, with both gates. -Infinity for silence. */
+function integrated(quarters: Float64Array): number {
   const blocks: number[] = [];
-  for (let k = 0; k + 4 <= count; k++) {
+  for (let k = 0; k + 4 <= quarters.length; k++) {
     blocks.push((quarters[k]! + quarters[k + 1]! + quarters[k + 2]! + quarters[k + 3]!) / 4);
   }
   const level = (power: number) => -0.691 + 10 * Math.log10(power);
@@ -79,29 +65,28 @@ const BETWEEN = Array.from({ length: PHASES - 1 }, (_, p) => {
 const WORTH_CHECKING = 0.5;
 
 /**
- * Highest level in dBFS, including the peaks between samples at four times the
- * rate. Only places with a sample near the top so far are filtered, which is
+ * Finds the highest level, including the peaks between samples at four times
+ * the rate. Only places with a sample near the top so far are filtered, which is
  * most of the work saved: a hidden peak of twice its neighbours is not music.
  */
-export function truePeak(channels: readonly Float32Array[]): number {
+function peakMeter(longest: number) {
   let peak = 0;
-  for (const samples of channels) {
-    for (let i = 0; i < samples.length; i++) {
-      const level = Math.abs(samples[i]!);
+  // The end of the last block, followed by the new one.
+  const work = new Float32Array(longest + 2 * HALF_TAPS);
+  const add = (block: Float32Array) => {
+    for (let i = 0; i < block.length; i++) {
+      const level = Math.abs(block[i]!);
       if (level > peak) peak = level;
     }
-  }
-  for (const samples of channels) {
-    const padded = new Float32Array(samples.length + 2 * HALF_TAPS);
-    padded.set(samples, HALF_TAPS);
-    for (let i = 0; i < samples.length; i++) {
+    work.set(block, 2 * HALF_TAPS);
+    for (let i = 0; i < block.length; i++) {
       const at = i + HALF_TAPS;
       const floor = peak * WORTH_CHECKING;
       if (
-        Math.abs(padded[at]!) < floor &&
-        Math.abs(padded[at + 1]!) < floor &&
-        Math.abs(padded[at - 1]!) < floor &&
-        Math.abs(padded[at + 2]!) < floor
+        Math.abs(work[at]!) < floor &&
+        Math.abs(work[at + 1]!) < floor &&
+        Math.abs(work[at - 1]!) < floor &&
+        Math.abs(work[at + 2]!) < floor
       ) {
         continue;
       }
@@ -109,31 +94,69 @@ export function truePeak(channels: readonly Float32Array[]): number {
       for (let p = 0; p < BETWEEN.length; p++) {
         const taps = BETWEEN[p]!;
         let sum = 0;
-        for (let j = 0; j < 2 * HALF_TAPS; j++) sum += taps[j]! * padded[first + j]!;
+        for (let j = 0; j < 2 * HALF_TAPS; j++) sum += taps[j]! * work[first + j]!;
         const level = Math.abs(sum);
         if (level > peak) peak = level;
       }
     }
-  }
-  return toDb(peak);
+    work.copyWithin(0, block.length, block.length + 2 * HALF_TAPS);
+  };
+  return {
+    add,
+    /** Finishes a channel. The next one starts from silence but keeps the peak. */
+    end: () => {
+      add(new Float32Array(HALF_TAPS));
+      work.fill(0);
+    },
+    dbfs: () => toDb(peak),
+  };
 }
 
 export interface Measurement {
+  /** In LUFS. */
   loudness: number;
+  /** In dBFS. */
   peak: number;
 }
 
-/** Loudness and peak of the looped audio after each list of bands. */
+/**
+ * Loudness and peak of mono or stereo audio after each list of bands. It works
+ * through 100 ms at a time, so a whole song needs no second copy in memory.
+ * A loop is measured as it sounds from the second round on: the filters are
+ * first settled on its end.
+ */
 export function measure(
   channels: readonly Float32Array[],
   sampleRate: number,
   versions: readonly (readonly Band[])[],
+  loops: boolean,
 ): Measurement[] {
-  const settle = Math.round(SETTLE_SECONDS * sampleRate);
+  const step = Math.round((BLOCK_SECONDS * sampleRate) / 4);
+  const length = channels[0]?.length ?? 0;
   return versions.map((bands) => {
-    const chain = sections(bands, sampleRate);
-    const filtered = channels.map((channel) => filterLoop(channel, chain, settle));
-    return { loudness: loudness(filtered, sampleRate), peak: truePeak(filtered) };
+    const peak = peakMeter(step);
+    const quarters = new Float64Array(Math.floor(length / step));
+    for (const channel of channels) {
+      const equalize = cascade(sections(bands, sampleRate));
+      const weigh = cascade(kWeighting(sampleRate));
+      if (loops) {
+        const lead = channel.slice(-Math.round(SETTLE_SECONDS * sampleRate));
+        equalize(lead);
+        weigh(lead);
+      }
+      for (let k = 0; k * step < length; k++) {
+        const block = channel.slice(k * step, (k + 1) * step);
+        equalize(block);
+        peak.add(block);
+        if (k === quarters.length) break;
+        weigh(block);
+        let sum = 0;
+        for (let i = 0; i < step; i++) sum += block[i]! ** 2;
+        quarters[k]! += sum / step;
+      }
+      peak.end();
+    }
+    return { loudness: integrated(quarters), peak: peak.dbfs() };
   });
 }
 

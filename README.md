@@ -52,18 +52,20 @@ The gain limit applies to each filter. Overlapping bands can add up to more than
 
 ## Listen with your own music
 
-The Listen tool loops a part of a song and switches between up to four versions while it plays: the original, your corrections (from the listening test or a pasted EQ), the corrections with voicing, and the compressed result. A version that does not exist yet, or would not sound different, stays disabled with a link to the tool that makes it. There is a synthetic clip if you have no file at hand.
+The Listen tool plays a whole song, or loops a part of it, and switches between up to four versions while it plays: the original, your corrections (from the listening test or a pasted EQ), the corrections with voicing, and the compressed result. A version that does not exist yet, or would not sound different, stays disabled. The corrections come from the Sweep and Tune tools or from an EQ pasted in Compress, the voicing from Voicing, and the compressed version from Compress. Change the EQ there and the versions follow.
 
-Choose a section from 1 second to 3 minutes. The music keeps its place when you switch, and the end of the loop blends into its start over 20 ms. Keys 1 to 4 choose a version. The music pauses when you leave the tool or the window.
+**Whole song** plays from the start to the end and stops there. Tap the waveform or use the slider to move to another place. **Loop a section** repeats any part from 1 second up to the whole song, and the end of the loop blends into its start over 20 ms. Changing between the two while music plays stays at the same moment if the section contains it. The music also keeps its place when you switch versions. Keys 1 to 4 choose a version. The music pauses when you leave the tool or the window.
+
+A file can have up to 200 MB and 20 minutes. Decoded stereo at 48 kHz takes about 23 MB per minute. A loop needs a copy of its section, and measuring needs another copy until it is done.
 
 Playback uses the filters the curves show, at 48 kHz where the browser allows it. The browser's own filter nodes ignore the Q of a shelf, so the app calculates its own coefficients.
 
 ### Loudness matching
 
-A louder version usually sounds better, so all versions are brought to one loudness. Each version of the section is measured with the integrated loudness of ITU-R BS.1770. The shared level is never above the original, and leaves every version at least 1 dB below full scale with peaks between samples included. There is no limiter. These limits remain:
+A louder version usually sounds better, so all versions are brought to one loudness. Each version of the song or section is measured with the integrated loudness of ITU-R BS.1770. The shared level is never above the original, and leaves every version at least 1 dB below full scale with peaks between samples included. There is no limiter. Measuring a long song takes a few seconds, and results are kept while the song is loaded, so going back to an earlier choice is quick. These limits remain:
 
 - The measurement models an average listener. It knows nothing about your hearing, headphones or volume, and at low volume it overrates how well you hear bass.
-- It is one value for the whole section. Single moments can still differ in level, so an even section works best.
+- It is one value for everything that plays. Single moments can still differ in level, above all in a whole song. For a close comparison, loop an even section. A new section is matched again.
 - A strong boost makes every version quieter, because the shared level has to leave room for it.
 - The gains apply to this comparison only. Use the suggested preamp from the result in your player.
 
@@ -72,7 +74,7 @@ A louder version usually sounds better, so all versions are brought to one loudn
 - **ABX** asks whether you can hear a difference. X is secretly A or B, and you say which. The result gives the number of right answers and how often guessing would do at least as well.
 - **A/B** asks which version you prefer. Both are hidden and swapped at random. The result counts the votes and how often chance alone would be at least as one-sided.
 
-The number of trials is fixed before the start, and answers are revealed only at the end. A test you stop early gives no verdict. Each trial is an independent coin toss, drawn from an order code that the result shows. Enter that code again to repeat the same order. A result above chance means you heard something in this section with this setup. A result at chance does not prove that two versions are the same.
+The number of trials is fixed before the start, and answers are revealed only at the end. A test you stop early gives no verdict. Each trial is an independent coin toss, drawn from an order code that the result shows. Enter that code again to repeat the same order. In a loop, each trial starts over at the beginning of the section. In a whole song, it starts over at the place where the test began or that you last moved to. A result above chance means you heard something in this music with this setup. A result at chance does not prove that two versions are the same.
 
 ## Privacy and saving
 
@@ -95,6 +97,6 @@ Run `npm test` and `npm run build` to check the project.
 
 `npm run build:offline` writes the whole app into one file, `dist-offline/sweepeq-offline.html`, that opens from disk without a server. It keeps its own saved progress, apart from the website.
 
-`npm run verify:listen` checks the Listen tool in Chromium and WebKit with synthetic audio: filter response, loudness against ffmpeg, clicks when switching and looping, blind tests and phone layouts. It makes no sound. It needs ffmpeg and Playwright with both browsers, either in the project or from a global `@playwright/cli`.
+`npm run verify:listen` checks the Listen tool in Chromium and WebKit with synthetic audio: filter response, loudness against ffmpeg, clicks when switching and looping, a song longer than three minutes played to its end, blind tests and phone layouts. It makes no sound and takes about 15 minutes, because the long song runs in real time in both browsers. It needs ffmpeg and Playwright with both browsers, either in the project or from a global `@playwright/cli`.
 
 GitHub Actions publishes only the contents of `dist/` to GitHub Pages after a successful build on `main`.
