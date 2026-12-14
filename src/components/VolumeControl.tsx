@@ -2,8 +2,14 @@ import { TriangleAlert, Volume2 } from 'lucide-react';
 import { useAudio, useDict } from '../lib/context';
 import { fill } from './range';
 
-/** The tools show a label and a hint. `compact` is the single row of the guided volume step. */
-export function VolumeControl({ compact }: { compact?: boolean }) {
+interface VolumeProps {
+  /** The single row of the guided volume step. The tools show a label and a hint instead. */
+  compact?: boolean;
+  /** A second line under the hint. An empty one keeps its place. */
+  note?: string;
+}
+
+export function VolumeControl({ compact, note }: VolumeProps) {
   const t = useDict();
   const { volume, setVolume } = useAudio();
   const percent = Math.round(volume * 100);
@@ -38,6 +44,11 @@ export function VolumeControl({ compact }: { compact?: boolean }) {
         <output>{percent}%</output>
       </label>
       <p className="hint">{t.volumeHint}</p>
+      {note !== undefined && (
+        <p className="hint volume-note" role="status">
+          {note}
+        </p>
+      )}
     </div>
   );
 }

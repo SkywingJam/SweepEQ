@@ -4,7 +4,8 @@
 // Every check that could pass by accident also runs on a known fault and has to find it.
 //
 // Needs Playwright and its browsers (local, or a global @playwright/cli) and ffmpeg.
-//   npm run verify:listen [-- --shots <folder>]
+//   npm run verify:listen [-- --shots <folder>] [--short]
+// With --short the long song starts shortly before three minutes instead of at its beginning.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -324,6 +325,14 @@ async function longRender() {
   };
 }
 
+async function wholeLoudness() {
+  const { measure } = await import('/src/dsp/loudness.ts');
+  const { channelsOf } = await import('/src/audio/player.ts');
+  const [file] = document.querySelector('input').files;
+  const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await file.arrayBuffer());
+  return measure(channelsOf(buffer), buffer.sampleRate, [[]], false)[0];
+}
+
 /** Loudness and true peak from ffmpeg, which shares no code with the app. */
 function ffmpegLevels(dir, rate, pcm) {
   const file = join(dir, 'render.f32');
@@ -343,7 +352,7 @@ function fileLevels(file, format = []) {
   return { lufs, peak };
 }
 
-async function signalChecks(name, browser, url, dir) {
+async function signalChecks(name, browser, url, dir, longWav) {
   const page = await browser.newPage();
   await page.addInitScript(muteOutput);
   await page.addInitScript(addBufferHelper);
@@ -381,6 +390,12 @@ async function signalChecks(name, browser, url, dir) {
     check(`${name} loop ${l.name} repeats exactly`, l.repeat < 1e-6, `${l.frames} samples`);
   }
   check(`${name}: a loop without a seam is caught`, c.loops.some((l) => l.naive > 5), c.loops.map((l) => round(l.naive, 1)).join(', '));
+
+  await page.setContent('<input type="file">');
+  await page.locator('input').setInputFiles(longWav);
+  const app = await page.evaluate(wholeLoudness);
+  const truth = fileLevels(longWav);
+  check(`${name} loudness of a whole song agrees with ffmpeg`, Math.abs(app.loudness - truth.lufs) <= 0.1 && Math.abs(app.peak - truth.peak) <= 0.2, `app ${round(app.loudness, 2)} LUFS ${round(app.peak, 2)} dBFS, ffmpeg ${truth.lufs} and ${truth.peak}`);
 
   const long = await page.evaluate(longRender);
   check(`${name} 200 s song plays exactly, also from 180 s to its end`, long.before < 1e-6 && long.after < 1e-4, `differences ${long.before.toExponential(1)} and ${long.after.toExponential(1)}`);
@@ -502,7 +517,7 @@ async function longChecks(name, browser, address, { longWav, trialOrder }, full)
   const page = await context.newPage();
   const button = (label) => page.getByRole('button', { name: label });
   const radio = (label) => page.getByRole('radio', { name: label });
-  const matched = () => page.locator('.match').filter({ hasText: /Matched at/ }).waitFor({ timeout: 60000 });
+  const matched = () => page.waitForFunction(() => ['', 'The volume is matched across the EQs.'].includes(document.querySelector('.volume-note')?.textContent), null, { timeout: 60000 });
   const seek = async (to) => {
     const { x, y, width, height } = await page.locator('.wave').boundingBox();
     await page.mouse.click(x + (width * to) / LONG_SECONDS, y + height / 2);
@@ -540,10 +555,8 @@ async function longChecks(name, browser, address, { longWav, trialOrder }, full)
   await matched();
   await page.waitForFunction(() => !document.querySelectorAll('.versions input')[1].disabled, null, { timeout: 60000 });
   check(`${name} chooses the whole song first`, await radio('Whole song').isChecked(), `read and measured in ${took} ms`);
-  const lufs = Number(/Matched at ([+−-]?[\d.]+)/.exec(await page.locator('.match').textContent())[1].replace('−', '-'));
-  const gain = Number(/([+−-]?[\d.]+) dB/.exec(await page.locator('.versions small').first().textContent())[1].replace('−', '-'));
-  const truth = fileLevels(longWav).lufs;
-  check(`${name} whole song loudness agrees with ffmpeg`, Math.abs(truth + gain - lufs) <= 0.2, `file ${truth}, gain ${gain}, matched ${lufs} LUFS`);
+  const said = await page.getByRole('main').textContent();
+  check(`${name} says that the volume is matched, without figures`, said.includes('The volume is matched across the EQs.') && !/LUFS|dBFS/.test(said));
 
   // From the first second to the last, or from shortly before three minutes.
   const from = full ? 0 : 172;
@@ -590,7 +603,7 @@ async function longChecks(name, browser, address, { longWav, trialOrder }, full)
   await button('Play').click();
   await radio('Loop a section').check();
   await page.locator('.song-place').waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.querySelector('.match').textContent.startsWith('Matched'), null, { timeout: 60000 });
+  await matched();
   await page.waitForTimeout(800);
   const inLoop = await page.evaluate(songPlace);
   check(`${name} changes to the loop without stopping`, inLoop.playing && inLoop.at >= 67 && inLoop.at <= 87, `${round(inLoop.at, 1)} s`);
@@ -645,8 +658,7 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
   const button = (label) => page.getByRole('button', { name: label });
   const tool = (label) => page.getByRole('navigation').getByRole('button', { name: label, exact: true }).click();
   const version = (label) => page.getByRole('radio', { name: label });
-  const status = page.locator('.match');
-  const matched = () => status.filter({ hasText: /Matched at/ }).waitFor({ timeout: 20000 });
+  const matched = () => page.waitForFunction(() => ['', 'The volume is matched across the EQs.'].includes(document.querySelector('.volume-note')?.textContent), null, { timeout: 60000 });
 
   // Everything before the music still works: paste, voicing, compression.
   await page.goto(`${address}#/`);
@@ -854,9 +866,9 @@ try {
   for (const [name, type, args] of [['chromium', chromium, ['--mute-audio']], ['webkit', webkit, []]]) {
     const browser = await type.launch({ headless: true, args });
     browsers.push(browser);
-    await signalChecks(name, browser, server.resolvedUrls.local[0], dir);
+    await signalChecks(name, browser, server.resolvedUrls.local[0], dir, longWav);
     await pageChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { dir, trialOrder, wav });
-    await longChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { longWav, trialOrder }, true);
+    await longChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { longWav, trialOrder }, !process.argv.includes('--short'));
     if (site) {
       await pageChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { dir, trialOrder, wav });
       await longChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { longWav, trialOrder }, false);
