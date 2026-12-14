@@ -2,8 +2,8 @@ import { useDict } from '../lib/context';
 import { TOOL_STEP, TOOLS, type Tool } from '../lib/route';
 import type { AppState } from '../lib/state';
 import { Brand, Prefs } from './Bar';
+import { BlindStage } from './BlindStage';
 import { CompressStage } from './CompressStage';
-import { ListenStage } from './ListenStage';
 import { SweepStage } from './SweepStage';
 import { TuneStage } from './TuneStage';
 import { VoicingStage } from './VoicingStage';
@@ -128,7 +128,7 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
             onRun={app.run}
           />
         )}
-        {tool === 'listen' && <ListenStage app={app} />}
+        {tool === 'blind' && <BlindStage />}
       </main>
 
       <footer className="tool-foot">{t.privacy}</footer>

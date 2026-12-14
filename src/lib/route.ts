@@ -14,7 +14,7 @@ export const FLOW_STEPS = [
 export type FlowStep = (typeof FLOW_STEPS)[number] | 'import';
 export const ALL_STEPS: readonly FlowStep[] = [...FLOW_STEPS, 'import'];
 
-export const TOOLS = ['sweep', 'tune', 'voicing', 'compress', 'listen'] as const;
+export const TOOLS = ['sweep', 'tune', 'voicing', 'compress', 'blind'] as const;
 export type Tool = (typeof TOOLS)[number];
 
 export type Route =
@@ -34,7 +34,7 @@ export const IMPORT_PHASES: FlowStep[][] = [['import'], ['voicing', 'slots', 'do
 /** Steps that make sound. A new visit sets the volume before any of them. */
 export const NEEDS_VOLUME: readonly FlowStep[] = ['listen', 'mark', 'tuneIntro', 'tune'];
 
-/** Where the guide button of each tool leads. Listening to music is not a guided step. */
+/** Where the guide button of each tool leads. Blind tests with music are not a guided step. */
 export const TOOL_STEP: Partial<Record<Tool, FlowStep>> = {
   sweep: 'listen',
   tune: 'tuneIntro',
@@ -51,6 +51,8 @@ const isTool = (value: unknown): value is Tool =>
 export function parseHash(hash: string): Route {
   const [, view, sub] = hash.replace(/^#/, '').split('/');
   if (view === 'flow' && isStep(sub)) return { view, step: sub };
+  // The address this tool had before.
+  if (view === 'tools' && sub === 'listen') return { view, tool: 'blind' };
   if (view === 'tools' && isTool(sub)) return { view, tool: sub };
   return { view: 'home' };
 }
@@ -59,4 +61,20 @@ export function formatHash(route: Route): string {
   if (route.view === 'flow') return `#/flow/${route.step}`;
   if (route.view === 'tools') return `#/tools/${route.tool}`;
   return '#/';
+}
+
+/** Steps with an EQ to hear. */
+const MUSIC_STEPS: readonly FlowStep[] = ['result', 'voicing', 'slots', 'done'];
+
+/**
+ * Whether the music player shows up. It stays away where the app makes its own
+ * test sounds, and only asks for a song where there is an EQ to hear it with.
+ */
+export function playerAt(route: Route, step: FlowStep | null): 'never' | 'withSong' | 'always' {
+  if (route.view === 'home') return 'withSong';
+  if (route.view === 'tools') {
+    return route.tool === 'sweep' || route.tool === 'tune' ? 'never' : route.tool === 'blind' ? 'withSong' : 'always';
+  }
+  if (step && MUSIC_STEPS.includes(step)) return 'always';
+  return step === 'prep' || step === 'import' ? 'withSong' : 'never';
 }

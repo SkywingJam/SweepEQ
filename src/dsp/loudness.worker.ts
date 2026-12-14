@@ -1,23 +1,15 @@
-import type { Band } from './bands';
-import { measure, type Measurement } from './loudness';
+import { analyse, type Analysis, type AnalysisRequest } from './analyse';
 
-export interface LoudnessRequest {
-  channels: Float32Array[];
-  sampleRate: number;
-  versions: Band[][];
-  /** Whether the audio repeats or plays once. */
-  loops: boolean;
-}
-export type LoudnessReply = { ok: true; result: Measurement[] } | { ok: false };
+export type LoudnessReply = { ok: true; result: Analysis } | { ok: false };
 
 const worker = self as unknown as {
-  onmessage: ((event: MessageEvent<LoudnessRequest>) => void) | null;
+  onmessage: ((event: MessageEvent<AnalysisRequest>) => void) | null;
   postMessage(reply: LoudnessReply): void;
 };
 
 worker.onmessage = ({ data }) => {
   try {
-    worker.postMessage({ ok: true, result: measure(data.channels, data.sampleRate, data.versions, data.loops) });
+    worker.postMessage({ ok: true, result: analyse(data) });
   } catch {
     worker.postMessage({ ok: false });
   }

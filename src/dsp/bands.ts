@@ -7,6 +7,13 @@ export interface Band {
   q: number;
 }
 
+/** An EQ as it is played: filters that stay, and a fixed set whose gains follow the sliders. */
+export interface Filters {
+  bands: readonly Band[];
+  live: readonly Band[];
+}
+export const allOf = ({ bands, live }: Filters): Band[] => [...bands, ...live].filter((band) => band.gain !== 0);
+
 export const SAMPLE_RATE = 48000;
 
 /** A stable key, used to tell whether a result still belongs to its input. */

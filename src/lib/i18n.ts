@@ -4,10 +4,9 @@ import type { VoicingId } from '../dsp/voicing';
 import type { AnnotationError, MarkerType } from './annotations';
 import type { Region } from './freq';
 import type { Lang } from './prefs';
-import type { TestKind } from './blindtest';
 import type { Tool } from './route';
 import type { TrackError } from './useTrack';
-import type { VersionId } from './versions';
+import type { EqId } from './versions';
 
 export interface Dict {
   title: string;
@@ -125,9 +124,9 @@ export interface Dict {
     kept: string;
     columns: { type: string; freq: string; gain: string; q: string };
   };
-  listen: {
-    title: string;
-    intro: string;
+  music: {
+    player: string;
+    add: string;
     choose: string;
     local: string;
     reading: string;
@@ -144,48 +143,43 @@ export interface Dict {
     sectionHint: string;
     pause: string;
     restart: string;
-    source: string;
-    version: string;
-    versions: Record<VersionId, string>;
-    bands: (n: number) => string;
+    open: string;
+    close: string;
+    /** The button that goes back and forth. `name` is what it plays now. */
+    toggle: (name: string) => string;
+    compare: string;
+    latest: string;
+    eqs: Record<EqId, string>;
     measuring: string;
     matched: string;
     tooQuiet: string;
     measureFailed: string;
-    test: {
-      title: string;
-      kind: string;
-      kinds: Record<TestKind, { name: string; hint: string }>;
-      first: string;
-      second: string;
-      trials: string;
-      needed: (right: number, trials: number) => string;
-      code: string;
-      codeHint: string;
-      codeBad: string;
-      start: string;
-      wait: string;
-      trial: (current: number, total: number) => string;
-      ask: Record<TestKind, string>;
-      play: string;
-      same: (slot: string) => string;
-      prefer: (slot: string) => string;
-      none: string;
-      listenFirst: Record<TestKind, string>;
-      stop: string;
-      right: (right: number, total: number) => string;
-      votes: string;
-      chance: (percent: string) => string;
-      chanceAb: (percent: string) => string;
-      verdict: Record<TestKind, { clear: string; unclear: string }>;
-      stopped: (done: number, planned: number) => string;
-      columns: { was: (slot: string) => string; said: string; preferred: string };
-      correct: string;
-      wrong: string;
-      again: string;
-      repeat: string;
-      close: string;
-    };
+  };
+  blind: {
+    title: string;
+    intro: string;
+    first: string;
+    second: string;
+    paste: string;
+    text: string;
+    found: (n: number) => string;
+    issues: (n: number) => string;
+    missing: string;
+    same: string;
+    start: (rounds: number) => string;
+    round: (current: number, total: number) => string;
+    play: (slot: string) => string;
+    ask: string;
+    prefer: (slot: string) => string;
+    none: string;
+    both: string;
+    stop: string;
+    clear: (name: string, votes: number, rounds: number) => string;
+    unclear: string;
+    stopped: (done: number) => string;
+    ties: string;
+    again: string;
+    change: string;
   };
   chart: {
     show: string;
@@ -264,7 +258,7 @@ const en: Dict = {
     tune: { name: 'Tune', desc: 'Set each gain by listening blind' },
     voicing: { name: 'Voicing', desc: 'Warmth, bass, treble, soundstage' },
     compress: { name: 'Compress', desc: 'Fit an EQ into fewer bands' },
-    listen: { name: 'Listen', desc: 'Compare with your own music, also blind' },
+    blind: { name: 'Blind', desc: 'Pick the EQ you like better without seeing its name' },
   },
   theme: { toDark: 'Switch to dark theme', toLight: 'Switch to light theme' },
   otherLang: { label: '中文', aria: '切换到中文' },
@@ -414,11 +408,11 @@ const en: Dict = {
     kept: 'kept',
     columns: { type: 'Type', freq: 'Frequency', gain: 'Gain', q: 'Q' },
   },
-  listen: {
-    title: 'Compare with your own music',
-    intro: 'Play a whole song or loop a part of it, and switch between versions while it plays. All of them are brought to the same loudness.',
+  music: {
+    player: 'Music player',
+    add: 'Hear it with your music',
     choose: 'Choose a music file',
-    local: 'The file is only read into memory. It is not uploaded and not saved, and it is gone when you close the page.',
+    local: 'The file is only read into memory. It is not uploaded and not saved.',
     reading: 'Reading the file…',
     replace: 'Replace',
     remove: 'Remove',
@@ -438,60 +432,48 @@ const en: Dict = {
     sectionHint: 'Tap the waveform to move the section there.',
     pause: 'Pause',
     restart: 'Restart',
-    source: 'Correction from',
-    version: 'Version',
-    versions: { original: 'Original', corrected: 'Corrected', voiced: 'With voicing', compressed: 'Compressed' },
-    bands: (n) => `${n} ${n === 1 ? 'band' : 'bands'}`,
+    open: 'Open the player',
+    close: 'Close the player',
+    toggle: (name) => `Switch between A and B. Now: ${name}`,
+    compare: 'A or B',
+    latest: 'Latest EQ',
+    eqs: {
+      original: 'No EQ',
+      corrected: 'Corrected',
+      voiced: 'With voicing',
+      compressed: 'Compressed',
+      paste: 'Pasted EQ',
+    },
     measuring: 'Matching the loudness…',
     matched: 'The volume is matched across the EQs.',
-    tooQuiet: 'This music is too quiet to measure, so the versions are not matched.',
+    tooQuiet: 'This music is too quiet to measure, so the EQs are not matched.',
     measureFailed: 'The loudness could not be measured.',
-    test: {
-      title: 'Blind test',
-      kind: 'Question',
-      kinds: {
-        abx: { name: 'Can I hear it? (ABX)', hint: 'X is secretly A or B. Say which one, several times in a row.' },
-        ab: { name: 'Which do I prefer? (A/B)', hint: 'Both versions are hidden and swapped at random. Pick the one you like better.' },
-      },
-      first: 'First version',
-      second: 'Second version',
-      trials: 'Trials',
-      needed: (right, trials) => `At least ${right} of ${trials} right answers would be hard to reach by guessing.`,
-      code: 'Order code',
-      codeHint: 'Optional. Leave it empty for a new random order.',
-      codeBad: 'The code has up to eight characters, 0 to 9 and A to F.',
-      start: 'Start blind test',
-      wait: 'This needs two versions to compare.',
-      trial: (current, total) => `Trial ${current} of ${total}`,
-      ask: { abx: 'Is X the same as A or as B?', ab: 'Which one do you prefer?' },
-      play: 'Hear',
-      same: (slot) => `X is ${slot}`,
-      prefer: (slot) => `Prefer ${slot}`,
-      none: 'No preference',
-      listenFirst: { abx: 'Play X before you answer.', ab: 'Play both before you answer.' },
-      stop: 'Stop the test',
-      right: (right, total) => `${right} of ${total} right`,
-      votes: 'No preference',
-      chance: (percent) => `Guessing does at least this well ${percent} of the time.`,
-      chanceAb: (percent) => `Without any real preference, a result at least this one-sided happens ${percent} of the time.`,
-      verdict: {
-        abx: {
-          clear: 'You most likely heard a difference.',
-          unclear: 'This run does not show that you heard a difference. It does not prove that there is none.',
-        },
-        ab: {
-          clear: 'You preferred one version more often than chance would explain.',
-          unclear: 'This run shows no clear preference.',
-        },
-      },
-      stopped: (done, planned) => `Stopped after ${done} of ${planned} trials, so there is no conclusion.`,
-      columns: { was: (slot) => `${slot} was`, said: 'You said', preferred: 'You preferred' },
-      correct: 'right',
-      wrong: 'wrong',
-      again: 'New random run',
-      repeat: 'Same order again',
-      close: 'Close',
-    },
+  },
+  blind: {
+    title: 'Blind test',
+    intro: 'Pick the one you like better, without knowing which is which.',
+    first: 'First',
+    second: 'Second',
+    paste: 'Paste another EQ…',
+    text: 'Equalizer APO text',
+    found: (n) => `${n} ${n === 1 ? 'band' : 'bands'}`,
+    issues: (n) => `${n} ${n === 1 ? 'line needs' : 'lines need'} fixing.`,
+    missing: 'There is no EQ here yet.',
+    same: 'Both are the same EQ.',
+    start: (rounds) => `Start, ${rounds} rounds`,
+    round: (current, total) => `Round ${current} of ${total}`,
+    play: (slot) => `Hear ${slot}`,
+    ask: 'Which one do you prefer?',
+    prefer: (slot) => `Prefer ${slot}`,
+    none: 'No difference to me',
+    both: 'Hear both before you answer.',
+    stop: 'Stop',
+    clear: (name, votes, rounds) => `You clearly prefer “${name}”: ${votes} of ${rounds} rounds.`,
+    unclear: 'No clear preference.',
+    stopped: (done) => `Stopped after ${done} ${done === 1 ? 'round' : 'rounds'}, too early to tell.`,
+    ties: 'No difference',
+    again: 'Test again',
+    change: 'Change the EQs',
   },
   chart: {
     show: 'Curves shown',
@@ -617,7 +599,7 @@ const zh: Dict = {
     tune: { name: '调增益', desc: '盲听决定每处减多少' },
     voicing: { name: '调风格', desc: '冷暖、低音、高音、声场' },
     compress: { name: '压缩', desc: '把 EQ 压进更少的段数' },
-    listen: { name: '试听', desc: '用自己的音乐对比，也能盲听' },
+    blind: { name: '盲听', desc: '不看名字，选出更喜欢的 EQ' },
   },
   theme: { toDark: '切换到深色', toLight: '切换到浅色' },
   otherLang: { label: 'EN', aria: 'Switch to English' },
@@ -766,11 +748,11 @@ const zh: Dict = {
     kept: '保留',
     columns: { type: '类型', freq: '频率', gain: '增益', q: 'Q' },
   },
-  listen: {
-    title: '用自己的音乐对比',
-    intro: '播放整首歌，或循环其中一段，边听边切换版本。各版本会自动调到同样的响度。',
+  music: {
+    player: '音乐播放器',
+    add: '放首歌听听效果',
     choose: '选择音乐文件',
-    local: '文件只读进内存，不上传、不保存，关掉页面就没了。',
+    local: '文件只读进内存，不上传、不保存。',
     reading: '正在读取文件…',
     replace: '换一首',
     remove: '移除',
@@ -790,60 +772,48 @@ const zh: Dict = {
     sectionHint: '点一下波形，片段会移到那里。',
     pause: '暂停',
     restart: '从头播放',
-    source: '修正来自',
-    version: '版本',
-    versions: { original: '原始', corrected: '修正后', voiced: '调风格后', compressed: '压缩后' },
-    bands: (n) => `${n} 段`,
+    open: '展开播放器',
+    close: '收起播放器',
+    toggle: (name) => `切换 A 和 B，正在听：${name}`,
+    compare: 'A 或 B',
+    latest: '最新的 EQ',
+    eqs: {
+      original: '无 EQ',
+      corrected: '修正后',
+      voiced: '调风格后',
+      compressed: '压缩后',
+      paste: '粘贴的 EQ',
+    },
     measuring: '正在匹配响度…',
     matched: '不同 EQ 的音量已匹配。',
-    tooQuiet: '声音太小，测不出响度，各版本没有匹配。',
+    tooQuiet: '声音太小，测不出响度，各 EQ 没有匹配。',
     measureFailed: '没能测出响度。',
-    test: {
-      title: '盲听测试',
-      kind: '想知道什么',
-      kinds: {
-        abx: { name: '能不能听出区别（ABX）', hint: 'X 暗中是 A 或 B。连续多次判断它是哪一个。' },
-        ab: { name: '更喜欢哪个（A/B）', hint: '两个版本都不显示名字，每次随机交换。选更喜欢的那个。' },
-      },
-      first: '第一个版本',
-      second: '第二个版本',
-      trials: '次数',
-      needed: (right, trials) => `${trials} 次里至少答对 ${right} 次，才不太可能是猜的。`,
-      code: '顺序码',
-      codeHint: '可以不填，不填就用新的随机顺序。',
-      codeBad: '顺序码最多 8 位，只含 0 到 9 和 A 到 F。',
-      start: '开始盲听',
-      wait: '需要两个版本才能比较。',
-      trial: (current, total) => `第 ${current} 次，共 ${total} 次`,
-      ask: { abx: 'X 和 A 一样，还是和 B 一样？', ab: '你更喜欢哪一个？' },
-      play: '听',
-      same: (slot) => `X 是 ${slot}`,
-      prefer: (slot) => `更喜欢 ${slot}`,
-      none: '没有偏好',
-      listenFirst: { abx: '先听过 X 再回答。', ab: '两个都听过再回答。' },
-      stop: '结束测试',
-      right: (right, total) => `${total} 次里答对 ${right} 次`,
-      votes: '没有偏好',
-      chance: (percent) => `全靠猜，也有 ${percent} 的机会达到这个成绩。`,
-      chanceAb: (percent) => `即使没有真正的偏好，也有 ${percent} 的机会出现这么偏向一边的结果。`,
-      verdict: {
-        abx: {
-          clear: '你很可能听出了区别。',
-          unclear: '这一轮没能证明你听出了区别，但也不代表两者没有区别。',
-        },
-        ab: {
-          clear: '你选其中一个版本的次数，明显多于碰巧。',
-          unclear: '这一轮看不出明显的偏好。',
-        },
-      },
-      stopped: (done, planned) => `计划 ${planned} 次，做了 ${done} 次就结束了，所以不下结论。`,
-      columns: { was: (slot) => `${slot} 其实是`, said: '你的回答', preferred: '你更喜欢' },
-      correct: '对',
-      wrong: '错',
-      again: '换随机顺序再测',
-      repeat: '按同样顺序再测',
-      close: '关闭',
-    },
+  },
+  blind: {
+    title: '盲听',
+    intro: '不告诉你哪个是哪个，只管选更喜欢的。',
+    first: '第一组',
+    second: '第二组',
+    paste: '粘贴另一组 EQ…',
+    text: 'Equalizer APO 文本',
+    found: (n) => `${n} 段`,
+    issues: (n) => `有 ${n} 行需要修改。`,
+    missing: '这里还没有 EQ。',
+    same: '两边是同一组 EQ。',
+    start: (rounds) => `开始，共 ${rounds} 轮`,
+    round: (current, total) => `第 ${current} 轮，共 ${total} 轮`,
+    play: (slot) => `听 ${slot}`,
+    ask: '你更喜欢哪一个？',
+    prefer: (slot) => `更喜欢 ${slot}`,
+    none: '差不多',
+    both: '两个都听过再选。',
+    stop: '结束',
+    clear: (name, votes, rounds) => `你明显更喜欢「${name}」，${rounds} 轮里选了 ${votes} 轮。`,
+    unclear: '看不出明显的偏好。',
+    stopped: (done) => `测了 ${done} 轮就结束了，还看不出结论。`,
+    ties: '差不多',
+    again: '再测一次',
+    change: '换一组 EQ',
   },
   chart: {
     show: '显示的曲线',

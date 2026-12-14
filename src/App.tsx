@@ -3,12 +3,13 @@ import { AudioEngine, DEFAULT_VOLUME } from './audio/engine';
 import { MusicPlayer } from './audio/player';
 import { Flow } from './components/Flow';
 import { Home } from './components/Home';
+import { Player } from './components/Player';
 import { Tools } from './components/Tools';
-import { AudioControlsContext, DictContext, PrefsContext, TrackContext } from './lib/context';
+import { AudioControlsContext, DictContext, PrefsContext, MusicContext } from './lib/context';
 import { DICTS } from './lib/i18n';
 import { initialLang, initialTheme, writePref, type Lang, type Theme } from './lib/prefs';
 import { useAppState } from './lib/state';
-import { useTrack } from './lib/useTrack';
+import { useMusicState } from './lib/useMusic';
 
 interface Props {
   createEngine?: () => AudioEngine;
@@ -22,7 +23,7 @@ export function App({ createEngine = () => new AudioEngine(), createPlayer = () 
   const [lang, setLang] = useState<Lang>(initialLang);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const app = useAppState(engine);
-  const music = useTrack(player);
+  const music = useMusicState(player, app);
   const t = DICTS[lang];
 
   useEffect(() => {
@@ -87,11 +88,14 @@ export function App({ createEngine = () => new AudioEngine(), createPlayer = () 
     <DictContext value={t}>
       <PrefsContext value={prefs}>
         <AudioControlsContext value={audio}>
-          <TrackContext value={music}>
-            {route.view === 'home' && <Home app={app} />}
-            {route.view === 'flow' && <Flow app={app} />}
-            {route.view === 'tools' && <Tools app={app} tool={route.tool} />}
-          </TrackContext>
+          <MusicContext value={music}>
+            <div className={music.shown ? 'with-player' : undefined}>
+              {route.view === 'home' && <Home app={app} />}
+              {route.view === 'flow' && <Flow app={app} />}
+              {route.view === 'tools' && <Tools app={app} tool={route.tool} />}
+            </div>
+            <Player />
+          </MusicContext>
         </AudioControlsContext>
       </PrefsContext>
     </DictContext>

@@ -45,8 +45,8 @@ export class FakeNode {
     this.outputs.push(node);
     return node;
   }
-  disconnect() {
-    this.outputs = [];
+  disconnect(node?: FakeNode) {
+    this.outputs = node ? this.outputs.filter((n) => n !== node) : [];
   }
   start(_when = 0, offset = 0) {
     this.started = true;

@@ -1,4 +1,4 @@
-// Checks the listening tool in real browsers with synthetic audio only.
+// Checks the music player and the blind test in real browsers with synthetic audio only.
 // Nothing can be heard: the browsers are headless and muted, and a script that runs
 // before the page routes every output through a gain of zero, next to a tap for measuring.
 // Every check that could pass by accident also runs on a known fault and has to find it.
@@ -109,8 +109,14 @@ async function responses() {
         return max;
       };
       const ours = await worst((ctx) => {
-        const program = { buffer: toBuffer([impulse], rate), loop: true, versions: [{ id: 'eq', bands, gain: 0 }] };
+        const program = { buffer: toBuffer([impulse], rate), loop: true, versions: [{ id: 'eq', bands, live: [], gain: 0 }] };
         buildDeck(ctx, program, 'eq', ctx.destination).source.start();
+      });
+      // The same bands from the nodes that follow the sliders.
+      const live = await worst((ctx) => {
+        const at = (list) => [{ id: 'eq', bands: [], live: list, gain: 0 }];
+        const moved = buildDeck(ctx, { buffer: toBuffer([impulse], rate), loop: true, versions: at(bands) }, 'eq', ctx.destination);
+        moved.source.start();
       });
       // The known fault: the browser's own filter node, which ignores the Q of a shelf.
       const native = await worst((ctx) => {
@@ -129,7 +135,7 @@ async function responses() {
         }
         last.connect(ctx.destination);
       });
-      out.push({ rate, name, ours, native, shelves: bands.some((b) => b.type !== 'PK') });
+      out.push({ rate, name, ours, live, native, shelves: bands.some((b) => b.type !== 'PK') });
     }
   }
   return out;
@@ -169,6 +175,7 @@ async function loudnessRender(rate) {
         versions: Object.entries(versions).map(([key, bands], k) => ({
           id: key,
           bands,
+          live: [],
           gain: matched ? levels.gains[k] : 0,
         })),
       };
@@ -207,9 +214,9 @@ async function continuity() {
     buffer: toBuffer([music], rate),
     loop: true,
     versions: [
-      { id: 'one', bands: [], gain: 0 },
-      { id: 'two', bands: [{ type: 'LSC', freq: 300, gain: 9, q: 0.7 }, { type: 'PK', freq: 1000, gain: -8, q: 1 }], gain: -3 },
-      { id: 'three', bands: [{ type: 'PK', freq: 100, gain: -9, q: 1 }], gain: 1 },
+      { id: 'one', bands: [], live: [], gain: 0 },
+      { id: 'two', bands: [{ type: 'LSC', freq: 300, gain: 9, q: 0.7 }, { type: 'PK', freq: 1000, gain: -8, q: 1 }], live: [], gain: -3 },
+      { id: 'three', bands: [{ type: 'PK', freq: 100, gain: -9, q: 1 }], live: [], gain: 1 },
     ],
   };
   const render = async (start, switches, hard) => {
@@ -247,6 +254,33 @@ async function continuity() {
   // After the last switch the sound is the one that never switched, in the same place.
   let drift = 0;
   for (let i = rate * 3; i < rate * 4; i++) drift = Math.max(drift, Math.abs(soft[i] - steady.three[i]));
+  // A slider that is dragged: new filters every 50 ms, ending on the third version.
+  const drag = async (warm) => {
+    const ctx = new OfflineAudioContext(1, rate * 4, rate);
+    // The fixed filter makes way for another one at the end, the live one follows the slider up to then.
+    const at = (k) =>
+      k === 20
+        ? [program.versions[2]]
+        : [{ id: 'three', bands: program.versions[1].bands, live: [{ type: 'LSC', freq: 300, gain: k - 10, q: 0.3 }], gain: -3 }];
+    const deck = buildDeck(ctx, { ...program, versions: at(0) }, 'three', ctx.destination);
+    deck.source.start();
+    for (let k = 1; k <= 20; k++) {
+      void ctx.suspend(0.8 + k * 0.05).then(() => {
+        // The known fault: a new deck in the same place, whose filters start cold and at once.
+        if (warm) deck.update(at(k), 'three');
+        else {
+          deck.disconnect();
+          buildDeck(ctx, { ...program, versions: at(k) }, 'three', ctx.destination).source.start(0, 0.8 + k * 0.05);
+        }
+        void ctx.resume();
+      });
+    }
+    return (await ctx.startRendering()).getChannelData(0);
+  };
+  const dragged = await drag(true);
+  const cold = await drag(false);
+  let late = 0;
+  for (let i = rate * 3; i < rate * 4; i++) late = Math.max(late, Math.abs(dragged[i] - steady.three[i]));
   let quietest = Infinity;
   const floor = Math.min(...Object.values(steady).map((x) => {
     let low = Infinity;
@@ -260,7 +294,7 @@ async function continuity() {
   for (const [name, from, to] of [['middle', 1.01, 2.247], ['to the end', 3.3, 6], ['whole track', 0, 6], ['shortest', 2.2, 3.2]]) {
     const play = async (samples) => {
       const ctx = new OfflineAudioContext(1, rate * 14, rate);
-      const one = { buffer: toBuffer([samples], rate), loop: true, versions: [{ id: 'one', bands: [], gain: 0 }] };
+      const one = { buffer: toBuffer([samples], rate), loop: true, versions: [{ id: 'one', bands: [], live: [], gain: 0 }] };
       buildDeck(ctx, one, 'one', ctx.destination).source.start();
       return (await ctx.startRendering()).getChannelData(0);
     };
@@ -277,6 +311,9 @@ async function continuity() {
     hard: bend(hard, settled) / steadyBend,
     over: peak(soft, settled, soft.length) / steadyPeak,
     quietest: quietest / floor,
+    dragged: bend(dragged, settled) / steadyBend,
+    cold: bend(cold, settled) / steadyBend,
+    late,
     drift,
     loops,
   };
@@ -295,8 +332,8 @@ async function longRender() {
     song[i] = 0.5 * Math.sin(2 * Math.PI * (200 * t + 2 * t * t));
   }
   const versions = [
-    { id: 'one', bands: [], gain: 0 },
-    { id: 'two', bands: [{ type: 'PK', freq: 900, gain: 9, q: 1 }], gain: -6 },
+    { id: 'one', bands: [], live: [], gain: 0 },
+    { id: 'two', bands: [{ type: 'PK', freq: 900, gain: 9, q: 1 }], live: [], gain: -6 },
   ];
   const render = async (samples, loop, length, switches) => {
     const ctx = new OfflineAudioContext(1, length * rate, rate);
@@ -360,6 +397,7 @@ async function signalChecks(name, browser, url, dir, longWav) {
   for (const r of await page.evaluate(responses)) {
     const label = `${name} response ${r.name} at ${r.rate} Hz`;
     check(`${label} follows the curve within 0.02 dB`, r.ours < 0.02, `max error ${r.ours.toExponential(1)} dB`);
+    check(`${label} follows it with sliders within 0.02 dB`, r.live < 0.02, `max error ${r.live.toExponential(1)} dB`);
     if (r.shelves) check(`${label}: a plain filter node is caught`, r.native > 0.3, `max error ${round(r.native, 2)} dB`);
   }
 
@@ -385,6 +423,9 @@ async function signalChecks(name, browser, url, dir, longWav) {
   check(`${name} switching never gets louder than the louder version`, c.over <= 1.001, `${round(c.over)} x`);
   check(`${name} switching leaves no gap`, c.quietest >= 0.85, `quietest 10 ms ${round(c.quietest)} x`);
   check(`${name} switching keeps the place in the music`, c.drift < 1e-4, `difference ${c.drift.toExponential(1)}`);
+  check(`${name} filters that change while a slider moves do not click`, c.dragged <= 1.6, `${round(c.dragged)} x`);
+  check(`${name}: filters that start cold are caught`, c.cold > 3, `${round(c.cold)} x`);
+  check(`${name} changed filters end up as exact as new ones`, c.late < 1e-4, `difference ${c.late.toExponential(1)}`);
   for (const l of c.loops) {
     check(`${name} loop ${l.name} has no click`, l.seam <= 1.6, `${round(l.seam)} x`);
     check(`${name} loop ${l.name} repeats exactly`, l.repeat < 1e-6, `${l.frames} samples`);
@@ -455,7 +496,7 @@ const sticksOut = () =>
 
 /** Controls whose content does not fit, reaches past their edge, or that are too small to tap. */
 const cutOff = () =>
-  [...document.querySelectorAll('.seg button, .segmented label, .button, .versions label, .slot, .test-pair select')]
+  [...document.querySelectorAll('.seg button, .segmented label, .button, .btn, .versions label, .slot, .eq-select, .player button')]
     .filter((e) => e.clientWidth > 0)
     .filter((e) => {
       const box = e.getBoundingClientRect();
@@ -479,6 +520,20 @@ const tapLevels = () => {
   return { peak, rms: Math.sqrt(sum / data.length), state: window.__tap.context.state, rate: window.__tap.context.sampleRate };
 };
 
+/** Level around the beat at 60 Hz against the steady tone at 3100 Hz, in dB. */
+const tapBass = () => {
+  const tap = window.__tap;
+  const data = new Float32Array(tap.frequencyBinCount);
+  tap.smoothingTimeConstant = 0;
+  tap.getFloatFrequencyData(data);
+  const width = tap.context.sampleRate / tap.fftSize;
+  const sum = (from, to) => {
+    let power = 0;
+    for (let i = Math.floor(from / width); i <= to / width; i++) power += 10 ** (data[i] / 10);
+    return 10 * Math.log10(power);
+  };
+  return { ratio: sum(45, 75) - sum(3050, 3150) };
+};
 /** Strongest frequency between 300 and 1300 Hz. */
 const tapPitch = () => {
   const tap = window.__tap;
@@ -490,11 +545,47 @@ const tapPitch = () => {
   for (let i = best; i < 1300 / width; i++) if (data[i] > data[best]) best = i;
   return best * width;
 };
-const songPlace = () => ({
-  at: document.querySelector('.song-place input')?.valueAsNumber ?? parseFloat(document.querySelector('.wave-playhead').style.left) * 2,
-  playing: document.querySelector('.transport .button.sounding') !== null,
+/** Where the music is, in seconds of a file this long, whichever form the player has. */
+const songPlace = (seconds) => ({
+  at:
+    (parseFloat((document.querySelector('.wave-playhead')?.style.left ?? '') || document.querySelector('.mini-line')?.style.width || '0') / 100) *
+    seconds,
+  playing: document.querySelector('.player .play.on, .test-foot button:nth-child(2):enabled') !== null,
   clock: performance.now() / 1000,
 });
+
+/** Fixes which EQ plays as A in each round of a blind test. */
+function fixOrder() {
+  const real = crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = (array) => {
+    if (!window.__order || array.length !== window.__order.length) return real(array);
+    array.set(window.__order);
+    return array;
+  };
+}
+
+/** Things under the music player that cannot be scrolled clear of it, and main buttons it covers. */
+const covered = () => {
+  const player = document.querySelector('.player');
+  if (!player) return ['no player'];
+  const bad = [];
+  for (const end of [0, document.documentElement.scrollHeight]) {
+    scrollTo(0, end);
+    for (const key of document.querySelectorAll('.flow-foot button')) {
+      const { left, top, width, height } = key.getBoundingClientRect();
+      const x = left + width / 2;
+      const y = top + height / 2;
+      if (y > 0 && y < innerHeight && !key.contains(document.elementFromPoint(x, y))) bad.push(`covers ${key.textContent}`);
+    }
+  }
+  const top = player.getBoundingClientRect().top;
+  for (const e of document.querySelectorAll('.screen button, .screen input, .screen select, .screen textarea, .screen pre')) {
+    const box = e.getBoundingClientRect();
+    if (box.width > 0 && box.bottom > top + 0.5 && !e.closest('.sr-only')) bad.push(`over ${e.tagName} ${e.textContent.slice(0, 20)}`);
+  }
+  scrollTo(0, 0);
+  return bad;
+};
 
 /** Says what is wrong with a run that should go from one place to the end of the song without a jump. */
 function runProblems(places, from) {
@@ -510,14 +601,41 @@ function runProblems(places, from) {
   return problems;
 }
 
-/** The whole of a song longer than three minutes, in real time, with switches on the way. */
-async function longChecks(name, browser, address, { longWav, trialOrder }, full) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
+/** What both page checks need: a page without sound, and ways to reach the player. */
+async function openPage(browser, viewport) {
+  const context = await browser.newContext({ viewport, locale: 'en-US' });
   await context.addInitScript(muteOutput);
+  await context.addInitScript(fixOrder);
   const page = await context.newPage();
+  const player = page.getByRole('region', { name: 'Music player' });
   const button = (label) => page.getByRole('button', { name: label });
-  const radio = (label) => page.getByRole('radio', { name: label });
-  const matched = () => page.waitForFunction(() => ['', 'The volume is matched across the EQs.'].includes(document.querySelector('.volume-note')?.textContent), null, { timeout: 60000 });
+  return {
+    context,
+    page,
+    player,
+    button,
+    play: player.getByRole('button', { name: 'Play', exact: true }),
+    pause: player.getByRole('button', { name: 'Pause', exact: true }),
+    radio: (label) => page.getByRole('radio', { name: label }),
+    tool: (label) => page.getByRole('navigation').getByRole('button', { name: label, exact: true }).click(),
+    /** The player has what was asked for, and the line under the volume is done if the player is open. */
+    settled: () =>
+      page.waitForFunction(
+        () => {
+          const note = document.querySelector('.player .volume-note');
+          const start = document.querySelector('.player .play');
+          return start && !start.disabled && (!note || ['', 'The volume is matched across the EQs.'].includes(note.textContent));
+        },
+        null,
+        { timeout: 60000 },
+      ),
+  };
+}
+
+/** The whole of a song longer than three minutes, in real time, with switches and page changes on the way. */
+async function longChecks(name, browser, address, { longWav }, full) {
+  const { context, page, play, pause, button, radio, tool, settled } = await openPage(browser, { width: 1280, height: 800 });
+  const place = () => page.evaluate(songPlace, LONG_SECONDS);
   const seek = async (to) => {
     const { x, y, width, height } = await page.locator('.wave').boundingBox();
     await page.mouse.click(x + (width * to) / LONG_SECONDS, y + height / 2);
@@ -526,91 +644,130 @@ async function longChecks(name, browser, address, { longWav, trialOrder }, full)
     const places = [];
     while (places.length < 400) {
       const pitch = await page.evaluate(tapPitch);
-      const place = await page.evaluate(songPlace);
-      if (!place.playing) break;
-      places.push({ ...place, pitch });
-      await each(place.at);
+      const here = await place();
+      if (!here.playing) break;
+      places.push({ ...here, pitch });
+      await each(here.at);
       if (until && places.length >= until) break;
-      await page.waitForTimeout(place.at > LONG_SECONDS - 5 ? 200 : 1000);
+      await page.waitForTimeout(here.at > LONG_SECONDS - 5 ? 200 : 1000);
     }
     return places;
   };
 
-  // Without any EQ the other versions are disabled, with no advice around them.
-  await page.goto(`${address}#/tools/listen`);
-  const choices = await page.getByRole('main').getByRole('button').allTextContents();
-  check(`${name} offers a file and nothing else`, choices.join() === 'Choose a music file', choices.join(', '));
-  await page.getByTestId('music-file').setInputFiles(longWav);
-  const began = Date.now();
-  await matched();
-  const took = Date.now() - began;
-  const off = await page.locator('.versions input').evaluateAll((all) => all.map((e) => e.disabled));
-  const around = await page.getByRole('main').getByRole('button').allTextContents();
-  check(`${name} disables versions without an EQ and gives no advice`, off.join() === 'false,true,true,true' && around.join() === 'Replace,Remove,Play,Restart' && (await page.locator('main details').count()) === 0, around.join(', '));
-
-  await page.getByRole('navigation').getByRole('button', { name: 'Compress', exact: true }).click();
+  await page.goto(`${address}#/tools/compress`);
   await radio('Paste text').check();
   await button('Load synthetic example').click();
-  await page.getByRole('navigation').getByRole('button', { name: 'Listen', exact: true }).click();
-  await matched();
-  await page.waitForFunction(() => !document.querySelectorAll('.versions input')[1].disabled, null, { timeout: 60000 });
-  check(`${name} chooses the whole song first`, await radio('Whole song').isChecked(), `read and measured in ${took} ms`);
-  const said = await page.getByRole('main').textContent();
-  check(`${name} says that the volume is matched, without figures`, said.includes('The volume is matched across the EQs.') && !/LUFS|dBFS/.test(said));
+  const began = Date.now();
+  await page.getByTestId('music-file').setInputFiles(longWav);
+  await page.locator('.mini-info').waitFor({ timeout: 60000 });
+  await settled();
+  const took = Date.now() - began;
 
   // From the first second to the last, or from shortly before three minutes.
   const from = full ? 0 : 172;
-  if (from) await seek(from);
-  await button('Play').click();
+  if (from) {
+    await button('Open the player').click();
+    await seek(from);
+    await button('Close the player').click();
+  }
+  await play.click();
   await page.waitForTimeout(700);
-  const marks = [[60, 1], [120, 0], [179, 1], [185, 0], [190, 1]].filter(([at]) => at > from);
-  let switched = 0;
+  const toggle = () => button(/^Switch between A and B/).click();
+  const marks = [
+    [30, () => tool('Voicing')],
+    [60, toggle],
+    [90, () => page.getByRole('button', { name: 'SweepEQ' }).click()],
+    [100, toggle],
+    [120, () => page.evaluate(() => (location.hash = '#/flow/voicing'))],
+    [179, toggle],
+    [184, () => page.evaluate(() => (location.hash = '#/tools/voicing'))],
+    [188, toggle],
+    [191, () => page.evaluate(() => (location.hash = '#/tools/blind'))],
+  ].filter(([at]) => at > from);
+  let done = 0;
   const places = await follow(0, async (at) => {
-    if (switched < marks.length && at >= marks[switched][0]) await page.locator('.versions input').nth(marks[switched++][1]).check();
+    if (done < marks.length && at >= marks[done][0]) await marks[done++][1]();
   });
   const problems = runProblems(places, from);
   const late = places.filter((p) => p.at > 180).length;
   check(
-    `${name} plays from ${from} s across 180 s to the end while switching`,
-    problems.length === 0 && late > 5 && switched === marks.length,
-    problems.slice(0, 4).join(', ') || `${places.length} places, ${late} after 180 s, last ${round(places.at(-1).at, 1)} s, ${switched} switches, ${round(places.at(-1).clock - places[0].clock, 1)} s on the clock`,
+    `${name} plays from ${from} s across 180 s to the end, through switches and pages`,
+    problems.length === 0 && late > 5 && done === marks.length,
+    problems.slice(0, 4).join(', ') ||
+      `${places.length} places, ${late} after 180 s, last ${round(places.at(-1).at, 1)} s, ${done} switches and page changes, ${round(places.at(-1).clock - places[0].clock, 1)} s on the clock, first measured in ${took} ms`,
   );
-  const ended = await page.evaluate(songPlace);
-  check(`${name} stops at the end and goes back to the start`, !ended.playing && ended.at === 0 && (await button('Play').isEnabled()));
+  const ended = await place();
+  check(`${name} stops at the end and goes back to the start`, !ended.playing && ended.at === 0 && (await play.isEnabled()));
 
-  // ABX in the song: every trial begins at the place that was chosen, here past three minutes.
+  // Dragging a slider: the sound follows, the music does not jump.
+  await tool('Voicing');
+  await button('Open the player').click();
+  await seek(181);
+  await button('Close the player').click();
+  await play.click();
+  await page.waitForTimeout(1000);
+  // The beat comes twice a second, so one look is not enough.
+  const balance = async () => {
+    let sum = 0;
+    for (let i = 0; i < 8; i++) {
+      sum += (await page.evaluate(tapBass)).ratio / 8;
+      await page.waitForTimeout(310);
+    }
+    return sum;
+  };
+  const before = { ratio: await balance(), ...(await place()) };
+  const slider = page.getByRole('slider', { name: /Bass/ });
+  for (let k = 1; k <= 12; k++) {
+    await slider.fill(String(k / 2));
+    await page.waitForTimeout(40);
+  }
+  const moved = await place();
+  await page.waitForTimeout(900);
+  const after = { ...(await place()), ratio: await balance() };
+  const raised = after.ratio - before.ratio;
+  check(
+    `${name} a dragged slider is heard while the music goes on`,
+    raised > 4 && raised < 7 && Math.abs(after.at - before.at - (after.clock - before.clock)) < 0.3 && moved.playing,
+    `bass against treble up by ${round(raised, 1)} dB, ${round(after.at - before.at, 2)} s of music in ${round(after.clock - before.clock, 2)} s`,
+  );
+  await pause.click();
+
+  // Rounds of a blind test begin at the place that was chosen, here past three minutes.
+  await tool('Blind');
+  await button('Open the player').click();
   await seek(185);
-  await page.getByRole('radio', { name: '8', exact: true }).check();
-  await page.getByRole('textbox', { name: /Order code/ }).fill('5EED');
-  await button('Start blind test').click();
-  const order = trialOrder(0x5eed, 8);
+  await button('Close the player').click();
+  await settled();
+  await page.evaluate(() => (window.__order = [1, 0, 0, 1, 0, 1, 1, 0]));
+  await button('Start, 8 rounds').click();
   const starts = [];
   for (let i = 0; i < 8; i++) {
-    await page.getByText(`Trial ${i + 1} of 8`).waitFor();
-    starts.push((await page.evaluate(songPlace)).at);
-    for (const slot of ['A', 'B', 'X']) {
+    await page.getByText(`Round ${i + 1} of 8`).waitFor();
+    starts.push((await place()).at);
+    for (const slot of ['A', 'B']) {
       await button(`Hear ${slot}`).click();
       await page.waitForTimeout(150);
     }
-    await button(`X is ${'AB'[order[i]]}`).click();
+    await button('No difference to me').click();
   }
-  check(`${name} ABX works in the whole song`, await page.getByText('8 of 8 right').isVisible());
-  check(`${name} ABX trials start over past 180 s`, starts.every((at) => at >= 184 && at < 187), starts.map((at) => round(at, 1)).join(', '));
-  await button('Close').click();
+  check(`${name} blind rounds start over past 180 s`, starts.every((at) => at >= 184 && at < 187), starts.map((at) => round(at, 1)).join(', '));
+  await button('Change the EQs').click();
 
   // Over to the loop and back while the music runs.
+  await button('Open the player').click();
+  await settled();
   await seek(75);
-  await button('Play').click();
+  await play.click();
   await radio('Loop a section').check();
   await page.locator('.song-place').waitFor({ state: 'detached' });
-  await matched();
+  await settled();
   await page.waitForTimeout(800);
-  const inLoop = await page.evaluate(songPlace);
+  const inLoop = await place();
   check(`${name} changes to the loop without stopping`, inLoop.playing && inLoop.at >= 67 && inLoop.at <= 87, `${round(inLoop.at, 1)} s`);
   await page.getByRole('slider', { name: 'Start' }).fill('181');
   await page.getByRole('slider', { name: 'End' }).fill('184');
-  await page.waitForTimeout(300);
-  await matched();
+  await page.waitForTimeout(400);
+  await settled();
   await page.waitForTimeout(800);
   const rounds = await follow(8);
   const wraps = rounds.filter((p, i) => i > 0 && p.at < rounds[i - 1].at).length;
@@ -619,23 +776,21 @@ async function longChecks(name, browser, address, { longWav, trialOrder }, full)
   await radio('Whole song').check();
   await page.waitForFunction(() => document.querySelector('.song-place input')?.disabled === false, null, { timeout: 60000 });
   await page.waitForTimeout(300);
-  const back = await page.evaluate(songPlace);
+  const back = await place();
   check(`${name} changes back to the song at the same moment`, back.playing && back.at >= 180.9 && back.at < 187, `${round(back.at, 1)} s`);
-  await button('Pause').click();
+  await pause.click();
   await radio('Loop a section').check();
   await page.getByRole('slider', { name: 'Start' }).fill('3');
   await page.getByRole('slider', { name: 'End' }).fill('199');
-  await page.waitForTimeout(300);
-  await matched();
+  await page.waitForTimeout(400);
+  await settled();
   const ends = await page.locator('.section-ends output').allTextContents();
   check(`${name} accepts a section longer than three minutes`, ends.join() === '0:03.0,3:19.0', ends.join(' to '));
   await context.close();
 }
 
-async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' });
-  await context.addInitScript(muteOutput);
-  const page = await context.newPage();
+async function pageChecks(name, browser, address, { dir, wav }) {
+  const { context, page, player, play, pause, button, radio, tool, settled } = await openPage(browser, { width: 390, height: 844 });
   const outside = [];
   const errors = [];
   const own = new URL(address);
@@ -650,154 +805,170 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
   const shoot = async (file) => {
     if (!shots) return;
     shooting = true;
-    await page.screenshot({ path: join(shots, `${name}-${file}.png`.replaceAll(' ', '-')), fullPage: true });
+    await page.screenshot({ path: join(shots, `${name}-${file}.png`.replaceAll(' ', '-')) });
     await page.waitForTimeout(50);
     shooting = false;
   };
+  const place = () => page.evaluate(songPlace, 40);
 
-  const button = (label) => page.getByRole('button', { name: label });
-  const tool = (label) => page.getByRole('navigation').getByRole('button', { name: label, exact: true }).click();
-  const version = (label) => page.getByRole('radio', { name: label });
-  const matched = () => page.waitForFunction(() => ['', 'The volume is matched across the EQs.'].includes(document.querySelector('.volume-note')?.textContent), null, { timeout: 60000 });
-
-  // Everything before the music still works: paste, voicing, compression.
   await page.goto(`${address}#/`);
-  check(`${name} home lists five tools`, (await page.locator('.list-item').count()) === 5);
+  check(`${name} home lists five tools and no player`, (await page.locator('.list-item').count()) === 5 && (await player.count()) === 0);
   await page.goto(`${address}#/tools/compress`);
-  await page.getByRole('radio', { name: 'Paste text' }).check();
+  await radio('Paste text').check();
   await button('Load synthetic example').click();
-  await button('Compress to 5 bands').click();
-  await page.getByRole('heading', { name: 'Result' }).waitFor({ timeout: 30000 });
   await tool('Voicing');
   await page.getByRole('slider', { name: /Bass/ }).fill('6');
-
-  await tool('Listen');
-  await page.getByTestId('music-file').setInputFiles(wav);
-  await matched();
-  const volume = page.getByRole('slider', { name: /Volume/ });
-  check(`${name} starts at 10% volume`, (await volume.inputValue()) === '0.1');
-  check(`${name} compressed version waits for its own fit`, await version(/Compressed/).isDisabled());
   await tool('Compress');
   await button('Compress to 5 bands').click();
   await page.getByRole('heading', { name: 'Result' }).waitFor({ timeout: 30000 });
-  await tool('Listen');
-  await page.waitForFunction(() => !document.querySelectorAll('.versions input')[3].disabled, null, { timeout: 30000 });
-  await matched();
-  const gains = await page.locator('.versions small').allTextContents();
-  check(`${name} every version has its own gain`, new Set(gains).size === 4, gains.join(' | '));
+  await page.getByTestId('music-file').setInputFiles(wav);
+  await page.locator('.mini-info').waitFor();
+  await settled();
 
-  await button('Play').click();
+  await play.click();
   await page.waitForTimeout(900);
   const quiet = await page.evaluate(tapLevels);
   check(`${name} plays through a 48 kHz context`, quiet.state === 'running' && quiet.rate === 48000 && quiet.rms > 1e-4, `rms ${round(quiet.rms, 5)}`);
   check(`${name} default volume keeps peaks below -20 dBFS`, quiet.peak < 0.1, `peak ${round(quiet.peak, 4)}`);
+  await button('Open the player').click();
+  const volume = page.getByRole('slider', { name: /Volume/ });
+  check(`${name} starts at 10% volume`, (await volume.inputValue()) === '0.1');
   await volume.fill('1');
   const heard = [];
-  for (const label of [/Original/, /Corrected/, /With voicing/, /Compressed/]) {
-    await version(label).check();
-    await page.waitForTimeout(1000);
+  for (const id of ['original', 'corrected', 'voiced', 'compressed']) {
+    await page.getByRole('combobox', { name: 'B' }).selectOption(id);
+    await page.waitForTimeout(400);
+    await settled();
+    // Corrected levels arrive slowly, and the tap looks back over two thirds of a second.
+    await page.waitForTimeout(1800);
     heard.push(await page.evaluate(tapLevels));
   }
-  check(`${name} full volume stays below -1 dBFS in every version`, heard.every((h) => h.peak > 0.01 && h.peak <= 0.8913), heard.map((h) => round(h.peak)).join(', '));
-  check(`${name} versions really differ`, new Set(heard.map((h) => round(h.rms, 4))).size >= 3, heard.map((h) => round(h.rms, 4)).join(', '));
-  check(`${name} keeps playing while switching`, await button('Pause').isVisible());
+  check(`${name} full volume stays below -1 dBFS with every EQ`, heard.every((h) => h.peak > 0.01 && h.peak <= 0.8913), heard.map((h) => round(h.peak)).join(', '));
+  check(`${name} EQs really differ`, new Set(heard.map((h) => round(h.rms, 4))).size >= 3, heard.map((h) => round(h.rms, 4)).join(', '));
+  const said = await player.textContent();
+  check(`${name} says that the volume is matched, without figures`, said.includes('The volume is matched across the EQs.') && !/LUFS|dBFS/.test(said));
+  await page.getByRole('combobox', { name: 'B' }).selectOption('latest');
 
   // A one second loop runs past its end many times and the playhead stays inside.
-  await page.getByRole('radio', { name: 'Loop a section' }).check();
+  await radio('Loop a section').check();
   await page.getByRole('slider', { name: 'Start' }).fill('12');
   await page.getByRole('slider', { name: 'End' }).fill('13');
-  await page.waitForTimeout(300);
-  await matched();
+  await page.waitForTimeout(400);
+  await settled();
   await page.waitForTimeout(300);
   const places = [];
   for (let i = 0; i < 24; i++) {
-    places.push(await page.evaluate(() => parseFloat(document.querySelector('.wave-playhead').style.left) * 0.4));
+    places.push((await place()).at);
     await page.waitForTimeout(137);
   }
   const wraps = places.filter((p, i) => i > 0 && p < places[i - 1]).length;
   check(`${name} loops the chosen second`, wraps >= 2 && places.every((p) => p >= 11.99 && p <= 13.01), `${wraps} wraps, ${round(Math.min(...places), 2)} to ${round(Math.max(...places), 2)} s`);
-  check(`${name} still sounds after many rounds`, (await page.evaluate(tapLevels)).rms > 1e-3);
+  await radio('Whole song').check();
+  await settled();
+  await button('Close the player').click();
 
-  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await button('Play').waitFor();
+  // The sweep makes its own sounds, so the music makes way and waits.
+  const left = (await place()).at;
+  await tool('Sweep');
   await page.waitForTimeout(900);
-  const paused = await page.evaluate(tapLevels);
-  check(`${name} goes quiet when the window loses focus`, paused.state === 'suspended' && (await button('Pause').count()) === 0, paused.state);
+  const away = await page.evaluate(tapLevels);
+  check(`${name} makes way for the sweep`, (await player.count()) === 0 && away.state === 'suspended', away.state);
+  await tool('Voicing');
+  const returned = await place();
+  check(`${name} keeps its place meanwhile`, !returned.playing && returned.at >= left && returned.at < left + 1.5, `${round(left, 1)} and ${round(returned.at, 1)} s`);
+  await play.click();
+  await pause.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await play.waitFor();
+  await page.waitForTimeout(900);
+  check(`${name} goes quiet when the window loses focus`, (await page.evaluate(tapLevels)).state === 'suspended');
 
-  // Blind tests. The order comes from the code, so the right answers are known here only.
-  const choose = async (kind, code, trials = '8') => {
-    await page.getByRole('radio', { name: kind }).check();
-    await page.getByRole('radio', { name: trials, exact: true }).check();
-    await page.getByRole('textbox', { name: /Order code/ }).fill(code);
-    await button('Start blind test').click();
+  // Blind tests. The order is fixed here, so the right buttons are known.
+  await tool('Blind');
+  await settled();
+  const order = [1, 0, 0, 1, 0, 1, 1, 0];
+  const start = async (first) => {
+    await page.evaluate((o) => (window.__order = o), first);
+    await button('Start, 8 rounds').click();
   };
-  const runAbx = async (answerFor) => {
+  const wish = async (second) => {
     for (let i = 0; i < 8; i++) {
-      await page.getByText(`Trial ${i + 1} of 8`).waitFor();
-      if (i === 0) check(`${name} no answer before X was heard`, await button('X is A').isDisabled());
-      await button('Hear X').click();
-      await button(`X is ${answerFor(i)}`).click();
+      await page.getByText(`Round ${i + 1} of 8`).waitFor();
+      if (i === 0) check(`${name} no answer before both were heard`, await button('Prefer A').isDisabled());
+      await button('Hear A').click();
+      await button('Hear B').click();
+      await button(`Prefer ${(order[i] === 1) === second ? 'A' : 'B'}`).click();
     }
   };
-  const order = trialOrder(0xabc, 8);
-  await choose('Can I hear it? (ABX)', 'ABC');
-  await runAbx((i) => 'AB'[order[i]]);
-  check(`${name} ABX counts right answers`, await page.getByText('8 of 8 right').isVisible());
-  check(`${name} ABX reports the odds of guessing`, await page.getByText(/at least this well 0\.4% of the time/).isVisible());
-  await button('Same order again').click();
-  await runAbx((i) => 'BA'[order[i]]);
-  check(`${name} the same code repeats the same order`, await page.getByText('0 of 8 right').isVisible());
-  await button('Close').click();
+  await start(order);
+  check(`${name} hides the player during a test`, (await player.count()) === 0);
+  await wish(true);
+  check(`${name} blind test finds the preferred EQ`, await page.getByText('You clearly prefer “Compressed”: 8 of 8 rounds.').isVisible());
+  await button('Test again').click();
+  await wish(false);
+  check(`${name} and the other one`, await page.getByText('You clearly prefer “No EQ”: 8 of 8 rounds.').isVisible());
+  await button('Change the EQs').click();
 
-  // Two codes whose first trial differs have to look the same on the page.
-  const other = [...Array(64).keys()].map((n) => n + 1).find((seed) => trialOrder(seed, 8)[0] !== order[0]);
-  for (const kind of ['Can I hear it? (ABX)', 'Which do I prefer? (A/B)']) {
-    const looks = [];
-    for (const code of ['ABC', other.toString(16)]) {
-      await choose(kind, code);
-      for (const slot of kind.includes('ABX') ? ['A', 'B', 'X'] : ['A', 'B']) await button(`Hear ${slot}`).click();
-      await button('Pause').click();
-      looks.push(await page.evaluate(() => document.querySelector('main').innerHTML.replace(/left: [\d.]+%/g, '')));
-      await button('Stop the test').click();
-      await button('Close').click();
-    }
-    check(`${name} ${kind.slice(-5)} page gives nothing away`, looks[0] === looks[1] && looks[0].includes('Trial 1 of 8'), `${looks[0].length} characters compared`);
+  // Two orders whose first round differs have to look the same on the page.
+  const looks = [];
+  for (const first of [order, order.map((x) => 1 - x)]) {
+    await start(first);
+    await button('Hear A').click();
+    await button('Hear B').click();
+    await button('Pause').click();
+    looks.push(
+      await page.evaluate(() =>
+        document.querySelector('main').innerHTML.replace(/left: [\d.]+%|--fill: [\d.]+%|\d:\d\d \/ \d:\d\d/g, ''),
+      ),
+    );
+    await button('Stop').click();
   }
+  check(`${name} test page gives nothing away`, looks[0] === looks[1] && looks[0].includes('Round 1 of 8'), `${looks[0].length} characters compared`);
 
   const kept = await page.evaluate(async () => ({
     local: JSON.stringify(localStorage),
     session: JSON.stringify(sessionStorage),
     databases: (await indexedDB.databases?.().catch(() => []))?.length ?? 0,
   }));
-  check(`${name} saves neither the music nor the volume`, kept.local.includes('LSC') && !/private-name|volume|seed/i.test(kept.local + kept.session) && kept.databases === 0, `${kept.local.length} characters kept`);
+  check(`${name} saves neither the music nor the volume`, kept.local.includes('LSC') && !/private-name|volume/i.test(kept.local + kept.session) && kept.databases === 0, `${kept.local.length} characters kept`);
 
-  // Layouts, with a result table and a running test on screen.
-  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [844, 390], [1280, 800]]) {
+  // Layouts, with the player closed and open, and through a test.
+  const say = { en: ['Open the player', 'Close the player', 'Start, 8 rounds', 'Hear A', 'Stop', 'Change the EQs'], zh: ['展开播放器', '收起播放器', '开始，共 8 轮', '听 A', '结束', '换一组 EQ'] };
+  const fits = async (what, extra = []) => {
+    const problems = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff)), ...extra];
+    check(`${name} layout ${what}`, problems.length === 0, [...new Set(problems)].slice(0, 4).join(', '));
+    await shoot(what.replaceAll(/[^\w]+/g, '-'));
+  };
+  const at = (hash) => page.evaluate((h) => (location.hash = h), hash);
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [768, 1024], [844, 390], [1280, 800]]) {
     await page.setViewportSize({ width, height });
     for (const lang of ['en', 'zh']) {
+      await at('#/');
       if (lang === 'zh') await button('切换到中文').click();
-      const problems = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff))];
-      check(`${name} layout ${width}x${height} ${lang} fits`, problems.length === 0, [...new Set(problems)].slice(0, 4).join(', '));
-      await shoot(`listen-${width}-${lang}`);
-      await page.getByRole('radio', { name: lang === 'en' ? 'Whole song' : '整首歌' }).check();
-      await page.locator('.song-place').waitFor();
-      const inSong = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff))];
-      check(`${name} layout ${width}x${height} ${lang} fits with the whole song`, inSong.length === 0, [...new Set(inSong)].slice(0, 4).join(', '));
-      await shoot(`song-${width}-${lang}`);
-      // The test below runs in the song on one half of the layouts and in the loop on the other.
-      if (lang === 'en') await page.getByRole('radio', { name: 'Loop a section' }).check();
-      await button(lang === 'en' ? 'Start blind test' : '开始盲听').click();
-      const inTest = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff))];
-      check(`${name} layout ${width}x${height} ${lang} fits during a test`, inTest.length === 0, [...new Set(inTest)].slice(0, 4).join(', '));
-      await shoot(`test-${width}-${lang}`);
-      await button(lang === 'en' ? 'Hear X' : '听 X').click();
-      await button(lang === 'en' ? 'X is A' : 'X 是 A').click();
-      await button(lang === 'en' ? 'Stop the test' : '结束测试').click();
-      const after = [...(await page.evaluate(sticksOut)), ...(await page.evaluate(cutOff))];
-      check(`${name} layout ${width}x${height} ${lang} fits with results`, after.length === 0, [...new Set(after)].slice(0, 4).join(', '));
-      await shoot(`result-${width}-${lang}`);
-      await button(lang === 'en' ? 'Close' : '关闭').click();
-      if (lang === 'zh') await page.getByRole('radio', { name: '循环片段' }).check();
+      const [openIt, closeIt, startIt, hearIt, stopIt, changeIt] = say[lang];
+      const size = `${width}x${height} ${lang}`;
+      for (const hash of ['#/', '#/tools/voicing', '#/tools/compress', '#/flow/voicing', '#/flow/slots', '#/flow/done', '#/tools/blind']) {
+        await at(hash);
+        await page.locator('.player').waitFor();
+        await page.waitForTimeout(320);
+        await fits(`${size} ${hash.slice(2) || 'home'}`, await page.evaluate(covered));
+      }
+      await button(openIt).click();
+      await fits(`${size} open player on blind`);
+      await button(closeIt).click();
+      await button(startIt).click();
+      await fits(`${size} test`);
+      await button(hearIt).click();
+      await button(hearIt.replace('A', 'B')).click();
+      await button(lang === 'en' ? 'Prefer B' : '更喜欢 B').click();
+      await button(stopIt).click();
+      await fits(`${size} result`);
+      await button(changeIt).click();
+      await at('#/tools/voicing');
+      await button(openIt).click();
+      await fits(`${size} open player`);
+      await button(closeIt).click();
+      await at('#/');
       if (lang === 'zh') await button('Switch to English').click();
     }
   }
@@ -810,27 +981,29 @@ async function pageChecks(name, browser, address, { dir, trialOrder, wav }) {
   });
   check(`${name}: an element that is too wide is caught`, (await page.evaluate(sticksOut)).includes('div.too-wide'));
   await page.evaluate(() => document.querySelector('.too-wide').remove());
-  for (const [fault, selector, style] of [
-    ['a label that spills out of its card', '.versions b', 'width:160%'],
-    ['a menu that is too low to tap', '.test-pair select', 'min-height:0;height:22px'],
-  ]) {
-    const before = (await page.evaluate(cutOff)).length;
-    await page.evaluate(([at, css]) => (document.querySelector(at).style.cssText = css), [selector, style]);
-    check(`${name}: ${fault} is caught`, before === 0 && (await page.evaluate(cutOff)).length === 1);
-    await page.evaluate((at) => (document.querySelector(at).style.cssText = ''), selector);
-  }
+  await page.setViewportSize({ width: 320, height: 568 });
+  await at('#/flow/voicing');
+  await page.waitForTimeout(320);
+  await page.evaluate(() => (document.querySelector('.flow-foot').style.bottom = '0px'));
+  check(`${name}: a button under the player is caught`, (await page.evaluate(covered)).some((x) => x.startsWith('covers')));
+  await at('#/tools/blind');
+  const low = (await page.evaluate(cutOff)).length;
+  await page.evaluate(() => (document.querySelector('.eq-select').style.cssText = 'min-height:0;height:22px'));
+  check(`${name}: a menu that is too low to tap is caught`, low === 0 && (await page.evaluate(cutOff)).length === 1);
 
   // The guided flow opens as before, and a reload brings back the EQ but no music and no volume.
   await page.goto(`${address}#/flow/prep`);
   check(`${name} guided flow opens`, await page.getByRole('heading', { name: 'Get your headphones ready' }).isVisible());
-  await page.goto(`${address}#/tools/listen`);
+  await page.goto(`${address}#/tools/blind`);
   await page.reload();
   // The page draws itself after it has loaded, sometimes a moment after this script goes on.
   await page.locator('main .panel').waitFor();
-  check(`${name} a reload forgets the music`, (await button('Choose a music file').isVisible()) && (await page.locator('.track-name').count()) === 0);
+  check(`${name} a reload forgets the music`, (await button('Choose a music file').isVisible()) && (await player.count()) === 0);
   await page.getByTestId('music-file').setInputFiles(wav);
-  await matched();
-  check(`${name} a reload starts quiet again`, (await page.getByRole('slider', { name: /Volume/ }).inputValue()) === '0.1');
+  await page.locator('.mini-info').waitFor();
+  await settled();
+  await button('Open the player').click();
+  check(`${name} a reload starts quiet again`, (await volume.inputValue()) === '0.1');
   const broken = join(dir, 'broken.mp3');
   writeFileSync(broken, 'this is not audio');
   await page.getByTestId('music-file').setInputFiles(broken);
@@ -857,7 +1030,6 @@ const wav = syntheticWav(dir);
 const longWav = syntheticWav(dir, 'synthetic-long.wav', LONG_SECONDS, pitchAt);
 const server = await createServer({ root, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false } });
 await server.listen();
-const { trialOrder } = await server.ssrLoadModule('/src/lib/blindtest.ts');
 const site = existsSync(join(root, 'dist/index.html'))
   ? await preview({ root, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
   : null;
@@ -867,11 +1039,11 @@ try {
     const browser = await type.launch({ headless: true, args });
     browsers.push(browser);
     await signalChecks(name, browser, server.resolvedUrls.local[0], dir, longWav);
-    await pageChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { dir, trialOrder, wav });
-    await longChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { longWav, trialOrder }, !process.argv.includes('--short'));
+    await pageChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { dir, wav });
+    await longChecks(`${name} offline file`, browser, pathToFileURL(offlinePage).href, { longWav }, !process.argv.includes('--short'));
     if (site) {
-      await pageChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { dir, trialOrder, wav });
-      await longChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { longWav, trialOrder }, false);
+      await pageChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { dir, wav });
+      await longChecks(`${name} built site`, browser, site.resolvedUrls.local[0], { longWav }, false);
     }
   }
 } catch (error) {

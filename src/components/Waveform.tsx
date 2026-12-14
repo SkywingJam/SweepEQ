@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useDict, useMusic } from '../lib/context';
+import { useFrames } from '../lib/useFrames';
 import { MIN_SECTION, moveSection, type LoadedTrack, type Range, type Section } from '../lib/useTrack';
 import { fill } from './range';
 
@@ -54,15 +55,7 @@ export function Waveform({ track, range, playingRange, ready, onSection, onSeek 
     slider.current.setAttribute('aria-valuetext', text);
   }, [player, playingRange, seconds]);
 
-  useEffect(() => {
-    place();
-    if (!playing) return;
-    let frame = requestAnimationFrame(function tick() {
-      place();
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [place, playing, whole]);
+  useFrames(place, playing);
 
   // A drag moves the music once, when it ends. React has no event for that on a slider.
   useEffect(() => {
@@ -121,7 +114,7 @@ export function Waveform({ track, range, playingRange, ready, onSection, onSeek 
           <input
             type="range"
             ref={slider}
-            aria-label={t.listen.position}
+            aria-label={t.music.position}
             min={0}
             max={seconds}
             step="any"
@@ -133,10 +126,10 @@ export function Waveform({ track, range, playingRange, ready, onSection, onSeek 
       )}
       {!whole && onSection && (
         <fieldset className="section-ends">
-          <legend className="sr-only">{t.listen.section}</legend>
+          <legend className="sr-only">{t.music.section}</legend>
           {(['from', 'to'] as const).map((end) => (
             <label key={end}>
-              <span>{t.listen[end]}</span>
+              <span>{t.music[end]}</span>
               <input
                 type="range"
                 min={end === 'from' ? 0 : MIN_SECTION}
@@ -150,7 +143,7 @@ export function Waveform({ track, range, playingRange, ready, onSection, onSeek 
               <output>{formatTime(range[end])}</output>
             </label>
           ))}
-          <p className="hint">{t.listen.sectionHint}</p>
+          <p className="hint">{t.music.sectionHint}</p>
         </fieldset>
       )}
     </div>
