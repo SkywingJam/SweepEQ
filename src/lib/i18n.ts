@@ -149,7 +149,7 @@ export interface Dict {
     versions: Record<VersionId, string>;
     bands: (n: number) => string;
     measuring: string;
-    matched: (lufs: string, peak: string) => string;
+    matched: string;
     tooQuiet: string;
     measureFailed: string;
     test: {
@@ -443,7 +443,7 @@ const en: Dict = {
     versions: { original: 'Original', corrected: 'Corrected', voiced: 'With voicing', compressed: 'Compressed' },
     bands: (n) => `${n} ${n === 1 ? 'band' : 'bands'}`,
     measuring: 'Matching the loudness…',
-    matched: (lufs, peak) => `Matched at ${lufs} LUFS. Highest peak ${peak} dBFS before the volume control.`,
+    matched: 'The volume is matched across the EQs.',
     tooQuiet: 'This music is too quiet to measure, so the versions are not matched.',
     measureFailed: 'The loudness could not be measured.',
     test: {
@@ -795,7 +795,7 @@ const zh: Dict = {
     versions: { original: '原始', corrected: '修正后', voiced: '调风格后', compressed: '压缩后' },
     bands: (n) => `${n} 段`,
     measuring: '正在匹配响度…',
-    matched: (lufs, peak) => `已匹配到 ${lufs} LUFS。音量控制之前，最高峰值 ${peak} dBFS。`,
+    matched: '不同 EQ 的音量已匹配。',
     tooQuiet: '声音太小，测不出响度，各版本没有匹配。',
     measureFailed: '没能测出响度。',
     test: {

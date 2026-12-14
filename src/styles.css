@@ -1300,6 +1300,11 @@ table.params {
   font-size: 13px;
   text-align: right;
 }
+/* Keeps its line while there is nothing to say, so that nothing below moves. */
+.volume .volume-note {
+  min-height: 1.5em;
+  line-height: 1.5;
+}
 .scope-top {
   display: flex;
   align-items: center;
@@ -1757,9 +1762,7 @@ textarea::placeholder {
   grid-column: 1 / -1;
 }
 .match {
-  flex: 1 1 260px;
-  min-height: 42px;
-  align-content: center;
+  margin-top: 10px;
 }
 .versions {
   display: grid;

@@ -14,7 +14,9 @@ const radio = (name: string | RegExp) => screen.getByRole('radio', { name }) as 
 const version = (name: string) => radio(new RegExp(`^${name}`));
 const nav = (name: string) =>
   fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name }));
-const settled = () => screen.findByText(/^Matched at/, {}, { timeout: 4000 });
+/** The line under the volume stops saying that something is going on. */
+const note = () => document.querySelector('.volume-note')?.textContent;
+const settled = () => waitFor(() => expect([l.matched, '']).toContain(note()), { timeout: 4000 });
 
 const choose = (file: File) => {
   const input = screen.getByTestId('music-file');
@@ -129,6 +131,18 @@ it('starts every trial over at the chosen place in the song', async () => {
   expect(screen.getByText(l.test.trial(3, 16))).toBeTruthy();
   fireEvent.keyDown(window, { key: 'x' });
   expect(player.getState().playing).toBe(true);
+});
+
+it('says under the volume that it is matched, once there is something to compare', async () => {
+  open('#/tools/listen');
+  choose(song());
+  await screen.findByText(l.measuring);
+  await settled();
+  expect(note()).toBe('');
+  cleanup();
+  await ready();
+  expect(note()).toBe(l.matched);
+  expect(screen.getByRole('main').textContent).not.toMatch(/LUFS|dBFS/);
 });
 
 it('keeps the music between tools, quietly, and never stores it', async () => {

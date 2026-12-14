@@ -102,6 +102,13 @@ export function ListenStage({ app }: { app: AppState }) {
   }
 
   const { gains, levels } = matched ?? {};
+  const note = loading
+    ? t.listen.reading
+    : measuring
+      ? t.listen.measuring
+      : !unmatched && levels?.target != null && existing.length > 1
+        ? t.listen.matched
+        : '';
   return (
     <>
       <StageHeader title={t.listen.title} intro={t.listen.intro} />
@@ -119,7 +126,7 @@ export function ListenStage({ app }: { app: AppState }) {
               </span>
             )}
           </div>
-          <VolumeControl />
+          <VolumeControl note={note} />
         </div>
         {errorNotice}
 
@@ -172,25 +179,17 @@ export function ListenStage({ app }: { app: AppState }) {
               {t.listen.restart}
             </button>
           </div>
-          <p className="hint match" role="status">
-            {unmatched ? (
-              <>
-                {t.listen.measureFailed}{' '}
-                <button type="button" className="link" onClick={retry}>
-                  {t.compress.retry}
-                </button>
-              </>
-            ) : loading ? (
-              t.listen.reading
-            ) : measuring || !levels ? (
-              t.listen.measuring
-            ) : levels.target === null ? (
-              t.listen.tooQuiet
-            ) : (
-              t.listen.matched(formatDb(levels.target), formatDb(levels.peak))
-            )}
-          </p>
         </div>
+        {unmatched ? (
+          <p className="hint match" role="status">
+            {t.listen.measureFailed}{' '}
+            <button type="button" className="link" onClick={retry}>
+              {t.compress.retry}
+            </button>
+          </p>
+        ) : (
+          !measuring && levels?.target === null && <p className="hint match">{t.listen.tooQuiet}</p>
+        )}
         <PlaybackNotice failed={failed} sounding={playing} />
 
         {running ? (
