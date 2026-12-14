@@ -1,8 +1,8 @@
+import type { Analysis, AnalysisRequest } from './analyse';
 import type { Band } from './bands';
 import type { CompressOptions, CompressResult } from './compress';
 import type { WorkerReply, WorkerRequest } from './compress.worker';
-import type { Measurement } from './loudness';
-import type { LoudnessReply, LoudnessRequest } from './loudness.worker';
+import type { LoudnessReply } from './loudness.worker';
 import { compressWorker, loudnessWorker } from './workers';
 
 export type WorkerFailure = 'failed' | 'timeout';
@@ -65,7 +65,7 @@ export const runCompression = (
     handlers,
   );
 
-export const runMeasurement = (request: LoudnessRequest, handlers: Handlers<Measurement[]>): (() => void) => {
+export const runMeasurement = (request: AnalysisRequest, handlers: Handlers<Analysis>): (() => void) => {
   const seconds = request.channels[0]!.length / request.sampleRate;
   const limit = Math.max(MEASURE_TIMEOUT_MS, seconds * MEASURE_TIMEOUT_MS_PER_SECOND);
   // Handing over one copy takes half the memory of letting the browser make its own.

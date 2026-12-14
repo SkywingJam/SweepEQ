@@ -1,7 +1,7 @@
 import { createContext, use, useSyncExternalStore } from 'react';
 import type { AudioEngine, EngineState } from '../audio/engine';
 import { DICTS, type Dict } from './i18n';
-import type { TrackState } from './useTrack';
+import type { MusicState } from './useMusic';
 
 export const DictContext = createContext<Dict>(DICTS.en);
 export const useDict = (): Dict => use(DictContext);
@@ -27,11 +27,12 @@ export function useAudio(): AudioControls & EngineState {
   return { ...controls, ...state };
 }
 
-export const TrackContext = createContext<TrackState | null>(null);
+export const MusicContext = createContext<MusicState | null>(null);
 
 /** The loaded music, its player and what the player is doing. */
 export function useMusic() {
-  const music = use(TrackContext)!;
+  const music = use(MusicContext)!;
   const state = useSyncExternalStore(music.player.subscribe, music.player.getState);
-  return { ...music, ...state };
+  // Both can fail: the measurement, and the start of the sound.
+  return { ...music, playing: state.playing, silent: state.failed };
 }

@@ -3,8 +3,8 @@ import { vi } from 'vitest';
 import { App } from '../../src/App';
 import { compress } from '../../src/dsp/compress';
 import type { WorkerReply, WorkerRequest } from '../../src/dsp/compress.worker';
-import { measure } from '../../src/dsp/loudness';
-import type { LoudnessReply, LoudnessRequest } from '../../src/dsp/loudness.worker';
+import { analyse, type AnalysisRequest } from '../../src/dsp/analyse';
+import type { LoudnessReply } from '../../src/dsp/loudness.worker';
 import { fakeEngine, fakePlayer } from './audio';
 
 /** Runs the real fit or measurement in place of the browser's worker. */
@@ -19,14 +19,13 @@ export class FakeWorker {
   constructor() {
     FakeWorker.created++;
   }
-  postMessage(request: WorkerRequest | LoudnessRequest) {
+  postMessage(request: WorkerRequest | AnalysisRequest) {
     const { mode } = FakeWorker;
     setTimeout(() => {
       if (this.dead || mode === 'hang') return;
       if (mode === 'crash') this.onerror?.();
       else if ('channels' in request) {
-        const { channels, sampleRate, versions, loops } = request;
-        this.onmessage?.({ data: { ok: true, result: measure(channels, sampleRate, versions, loops) } });
+        this.onmessage?.({ data: { ok: true, result: analyse(request) } });
       } else this.onmessage?.({ data: { ok: true, result: compress(request.bands, request.options) } });
     });
   }

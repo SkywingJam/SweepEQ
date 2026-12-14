@@ -11,8 +11,8 @@ const program = (seconds = 4, loop = true): Program => ({
   buffer: fakeBuffer(1, 8000 * seconds, 8000),
   loop,
   versions: [
-    { id: 'original', bands: [], gain: 0 },
-    { id: 'voiced', bands: [{ type: 'LSC', freq: 100, gain: 6, q: 0.7 }], gain: -20 },
+    { id: 'original', bands: [], live: [], gain: 0 },
+    { id: 'voiced', bands: [{ type: 'LSC', freq: 100, gain: 6, q: 0.7 }], live: [], gain: -20 },
   ],
 });
 const start = (loaded = program()) => {
@@ -75,11 +75,56 @@ describe('MusicPlayer', () => {
     expect(ctx.sounding).toHaveLength(0);
   });
 
-  it('falls back to the first version when the chosen one is gone', () => {
+  it('plays the first version while the chosen one is missing, and the chosen one once it is there', () => {
     const { player, ctx } = start();
+    const [first, second] = program().versions;
     player.select('voiced');
-    player.setProgram({ ...program(), versions: program().versions.slice(0, 1) });
+    player.setProgram({ ...program(), versions: [first!] });
     expect(ctx.of('gain').at(-1)!.gain.value).toBe(1);
+    player.setVersions([first!, second!]);
+    expect(ctx.of('gain').at(-1)!.gain.last).toEqual(['target', 0.1, expect.any(Number)]);
+  });
+
+  it('changes filters while the music runs on, and takes the old ones away later', async () => {
+    const { player, ctx } = start();
+    const [first, second] = program().versions;
+    player.select('voiced');
+    ctx.currentTime = 1;
+    const old = ctx.of('gain').slice(2);
+    const filters = ctx.of('iir').length;
+    player.setVersions([first!, { ...second!, bands: [{ type: 'LSC', freq: 100, gain: 3, q: 0.7 }], gain: -6 }]);
+    const fresh = ctx.of('gain').at(-1)!;
+    // One source all along, and a filter only for the version that changed.
+    expect(ctx.of('buffer')).toHaveLength(1);
+    expect(ctx.of('iir')).toHaveLength(filters + 1);
+    expect(ctx.of('gain')).toHaveLength(5);
+    // The new one starts unheard, settles, and then both fade at the same moment.
+    expect(fresh.gain.value).toBe(0);
+    expect(fresh.gain.last![1]).toBeCloseTo(0.501, 3);
+    expect(old[1]!.gain.last![1]).toBe(0);
+    expect(fresh.gain.last![2]).toBe(old[1]!.gain.last![2]);
+    expect(fresh.gain.last![2]).toBeGreaterThan(1);
+    const source = ctx.of('buffer')[0]!;
+    expect(source.outputs).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(source.outputs).toHaveLength(2);
+    expect(player.position()).toBeCloseTo(1);
+  });
+
+  it('moves the gains of live bands without touching the graph', () => {
+    const { player, ctx } = start();
+    const [first, second] = program().versions;
+    const live = (gain: number) => [{ ...second!, live: [{ type: 'HSC' as const, freq: 8000, gain, q: 0.7 }] }];
+    player.setVersions([first!, ...live(0)]);
+    const made = ctx.nodes.length;
+    const links = () => ctx.nodes.reduce((sum, node) => sum + node.outputs.length, 0);
+    const before = links();
+    player.setVersions([first!, ...live(6)]);
+    expect(ctx.nodes).toHaveLength(made);
+    expect(links()).toBe(before);
+    const targets = ctx.of('gain').flatMap((g) => g.gain.events.filter(([kind]) => kind === 'target').map(([, value]) => value));
+    const A = 10 ** (6 / 40);
+    expect(targets).toEqual(expect.arrayContaining([A - 1, A * A - 1]));
   });
 
   it('pauses for a phone call and reports a refused start', async () => {

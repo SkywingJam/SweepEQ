@@ -1,4 +1,4 @@
-import { bandsKey, type Band } from '../dsp/bands';
+import { bandsKey, type Band, type Filters } from '../dsp/bands';
 import type { Job } from './useCompression';
 
 export const VERSION_IDS = ['original', 'corrected', 'voiced', 'compressed'] as const;
@@ -24,4 +24,16 @@ export function versionsOf({ base, extra, voiced, job }: Stages): Versions {
     voiced: base && extra.length ? voiced : null,
     compressed: base && fitted && job.result?.kind === 'fitted' ? job.result.bands : null,
   };
+}
+
+/** Anything that can be compared: a version from this app, or another EQ pasted for a blind test. */
+export type EqId = VersionId | 'paste';
+export interface Eq extends Filters {
+  id: EqId;
+}
+
+/** The version that is furthest along. Null while there is no EQ. */
+export function latestOf(versions: Versions, withCompressed: boolean): VersionId | null {
+  const order: VersionId[] = withCompressed ? ['compressed', 'voiced', 'corrected'] : ['voiced', 'corrected'];
+  return order.find((id) => versions[id]) ?? null;
 }

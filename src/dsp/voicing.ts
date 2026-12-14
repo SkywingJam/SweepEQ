@@ -28,7 +28,8 @@ export const NEUTRAL: Voicing = { warmth: 0, bass: 0, treble: 0, stage: 0 };
  * Low to high, so the bass shelf comes before the tilt. Compression carries over
  * the first low shelf it can, and the bass shelf is the harder one to imitate.
  */
-export const voicingBands = (voicing: Voicing): Band[] =>
-  VOICING_IDS.flatMap((id) => (voicing[id] ? CONTROLS[id](voicing[id]) : [])).sort(
-    (a, b) => a.freq - b.freq,
-  );
+export const voicingBands = (voicing: Voicing): Band[] => voicingSlots(voicing).filter((band) => band.gain !== 0);
+
+/** The same with a band for every slider, also for the ones that are centred. */
+export const voicingSlots = (voicing: Voicing): Band[] =>
+  VOICING_IDS.flatMap((id) => CONTROLS[id](voicing[id])).sort((a, b) => a.freq - b.freq);

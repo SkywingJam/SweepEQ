@@ -9,7 +9,7 @@ const ICONS: Record<Tool, typeof Ear> = {
   tune: Ear,
   voicing: SlidersHorizontal,
   compress: Minimize2,
-  listen: Headphones,
+  blind: Headphones,
 };
 
 export function Home({ app }: { app: AppState }) {

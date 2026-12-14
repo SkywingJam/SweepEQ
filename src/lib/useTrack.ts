@@ -69,7 +69,7 @@ export function useTrack(player: MusicPlayer) {
   const [error, setError] = useState<TrackError | null>(null);
   const request = useRef(0);
 
-  const open = useCallback(
+  const load = useCallback(
     async (file: File) => {
       const id = ++request.current;
       if (file.size > MAX_FILE_BYTES) {
@@ -119,9 +119,7 @@ export function useTrack(player: MusicPlayer) {
   );
 
   return useMemo(
-    () => ({ player, track, range, setSection, setWhole, loading, error, open, remove }),
-    [error, loading, open, player, range, remove, track],
+    () => ({ player, track, range, setSection, setWhole, loading, error, load, remove }),
+    [error, load, loading, player, range, remove, track],
   );
 }
-
-export type TrackState = ReturnType<typeof useTrack>;

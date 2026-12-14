@@ -1,12 +1,12 @@
-import { SAMPLE_RATE, type Band } from '../dsp/bands';
+import { bandsKey, SAMPLE_RATE, type Filters } from '../dsp/bands';
 import { sections } from '../dsp/biquad';
 import { DEFAULT_VOLUME } from './engine';
+import { buildLiveBand, type LiveBand } from './liveband';
 import { cutLoop } from './loop';
 
 /** One way to hear the music: its filters and the gain that matches its loudness. */
-export interface Version {
+export interface Version extends Filters {
   id: string;
-  bands: readonly Band[];
   gain: number;
 }
 
@@ -38,8 +38,29 @@ export interface Deck {
   source: AudioBufferSourceNode;
   /** Fades to another version while the music runs on. */
   select(id: string): void;
+  /** Changes filters or levels while the music runs on. */
+  update(versions: readonly Version[], selected: string): void;
   disconnect(): void;
 }
+
+/** One version in a running deck. */
+interface Lane {
+  version: Version;
+  key: string;
+  live: LiveBand[];
+  input: AudioNode;
+  gate: GainNode;
+}
+
+/** New filters run unheard for this long first, so that they have settled when they fade in. */
+const WARM_UP = 0.04;
+/** Levels that are corrected after the fact move slowly enough not to be noticed. */
+const SLOW_FADE = 0.2;
+const RETIRE_MS = 400;
+
+/** Two versions with the same key differ only in what can be moved while they play. */
+const shapeOf = ({ bands, live }: Filters): string =>
+  `${bandsKey(bands)}|${bandsKey(live.map((band) => ({ ...band, gain: 0 })))}`;
 
 /**
  * Runs the music through every version at once and lets one of them through.
@@ -52,22 +73,66 @@ export function buildDeck(ctx: BaseAudioContext, program: Program, selected: str
   const source = ctx.createBufferSource();
   source.buffer = buffer;
   source.loop = loop;
-  const level = (version: Version, id: string) => (version.id === id ? 10 ** (version.gain / 20) : 0);
-  const gates = versions.map((version) => {
-    let last: AudioNode = source;
-    for (const { b, a } of sections(version.bands, ctx.sampleRate)) last = last.connect(ctx.createIIRFilter(b, a));
+  let heard = selected;
+
+  const level = (version: Version) => (version.id === heard ? 10 ** (version.gain / 20) : 0);
+  const fade = (gate: GainNode, to: number, wait = 0, speed = FADE) => {
+    gate.gain.cancelScheduledValues(ctx.currentTime);
+    gate.gain.setTargetAtTime(to, ctx.currentTime + wait, speed);
+  };
+  const addLane = (version: Version, gain: number): Lane => {
     const gate = ctx.createGain();
-    gate.gain.value = level(version, selected);
-    last.connect(gate).connect(output);
-    return gate;
-  });
+    gate.gain.value = gain;
+    const fixed = sections(version.bands, ctx.sampleRate).map(({ b, a }) => ctx.createIIRFilter(b, a));
+    const live = version.live.map((band) => buildLiveBand(ctx, band));
+    const chain = [
+      ...fixed.map((node) => ({ input: node, output: node })),
+      ...live,
+      { input: gate, output: gate },
+    ];
+    for (let i = 1; i < chain.length; i++) chain[i - 1]!.output.connect(chain[i]!.input);
+    source.connect(chain[0]!.input);
+    gate.connect(output);
+    return { version, key: shapeOf(version), live, input: chain[0]!.input, gate };
+  };
+  const retire = ({ input, gate }: Lane) => {
+    fade(gate, 0, WARM_UP);
+    setTimeout(() => {
+      source.disconnect(input);
+      gate.disconnect();
+    }, RETIRE_MS);
+  };
+  let lanes = versions.map((version) => addLane(version, level(version)));
+
   return {
     source,
-    select: (id) =>
-      gates.forEach((gate, i) => gate.gain.setTargetAtTime(level(versions[i]!, id), ctx.currentTime, FADE)),
+    select: (id) => {
+      heard = id;
+      lanes.forEach((lane) => fade(lane.gate, level(lane.version)));
+    },
+    update: (next, id) => {
+      const last = lanes;
+      const turned = id !== heard;
+      heard = id;
+      lanes = next.map((version) => {
+        const kept = last.find((lane) => lane.version.id === version.id && lane.key === shapeOf(version));
+        if (!kept) {
+          const lane = addLane(version, 0);
+          fade(lane.gate, level(version), WARM_UP);
+          return lane;
+        }
+        version.live.forEach(({ gain }, i) => {
+          if (kept.version.live[i]!.gain !== gain) kept.live[i]!.set(gain, FADE);
+        });
+        if (turned) fade(kept.gate, level(version), WARM_UP);
+        else if (kept.version.gain !== version.gain) fade(kept.gate, level(version), WARM_UP, SLOW_FADE);
+        return { ...kept, version };
+      });
+      last.filter((lane) => !lanes.some(({ gate }) => gate === lane.gate)).forEach(retire);
+    },
     disconnect: () => {
       source.disconnect();
-      gates.forEach((gate) => gate.disconnect());
+      lanes.forEach(({ gate }) => gate.disconnect());
     },
   };
 }
@@ -163,14 +228,26 @@ export class MusicPlayer {
       this.resumeAt = 0;
       return;
     }
-    if (!program.versions.some((v) => v.id === this.selected)) this.selected = program.versions[0]!.id;
     this.resumeAt = at % program.buffer.duration;
     if (this.state.playing) this.play();
   }
 
+  /** Replaces the filters and levels only. Music that is running goes on without a gap. */
+  setVersions(versions: Version[]) {
+    if (!this.program) return;
+    this.program = { ...this.program, versions };
+    this.voice?.deck.update(versions, this.audible);
+  }
+
+  /** What is heard: the chosen version, or the first one while the chosen one is missing. */
+  private get audible(): string {
+    const ids = this.program?.versions.map(({ id }) => id) ?? [];
+    return ids.includes(this.selected) ? this.selected : (ids[0] ?? this.selected);
+  }
+
   select(id: string) {
     this.selected = id;
-    this.voice?.deck.select(id);
+    this.voice?.deck.select(this.audible);
   }
 
   /** Starts or restarts, from the given second or from where it was paused. */
@@ -184,7 +261,7 @@ export class MusicPlayer {
       env.gain.setValueAtTime(0, ctx.currentTime);
       env.gain.setTargetAtTime(1, ctx.currentTime, FADE);
       env.connect(master);
-      const deck = buildDeck(ctx, this.program, this.selected, env);
+      const deck = buildDeck(ctx, this.program, this.audible, env);
       this.voice = { deck, env, startsAt: ctx.currentTime, offset: from };
       const { voice } = this;
       deck.source.onended = () => {
