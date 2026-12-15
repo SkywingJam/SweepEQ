@@ -175,6 +175,8 @@ export interface Dict {
     both: string;
     stop: string;
     clear: (name: string, votes: number, rounds: number) => string;
+    /** Tells apart two EQs with the same name, such as two pasted ones. */
+    which: (name: string, member: 0 | 1) => string;
     unclear: string;
     stopped: (done: number) => string;
     ties: string;
@@ -469,6 +471,7 @@ const en: Dict = {
     both: 'Hear both before you answer.',
     stop: 'Stop',
     clear: (name, votes, rounds) => `You clearly prefer “${name}”: ${votes} of ${rounds} rounds.`,
+    which: (name, member) => `${name} (${member ? 'second' : 'first'})`,
     unclear: 'No clear preference.',
     stopped: (done) => `Stopped after ${done} ${done === 1 ? 'round' : 'rounds'}, too early to tell.`,
     ties: 'No difference',
@@ -809,6 +812,7 @@ const zh: Dict = {
     both: '两个都听过再选。',
     stop: '结束',
     clear: (name, votes, rounds) => `你明显更喜欢「${name}」，${rounds} 轮里选了 ${votes} 轮。`,
+    which: (name, member) => `${name}（${member ? '第二组' : '第一组'}）`,
     unclear: '看不出明显的偏好。',
     stopped: (done) => `测了 ${done} 轮就结束了，还看不出结论。`,
     ties: '差不多',

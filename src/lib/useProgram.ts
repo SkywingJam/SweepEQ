@@ -70,7 +70,8 @@ export function useProgram(player: MusicPlayer, track: LoadedTrack | null, range
         versions: sides.map(({ id, filters: { bands, live } }, i): Version => ({ id, bands, live, gain: levels.gains[i + 1]! })),
       };
     };
-    const isCurrent = loaded.current?.track === track && loaded.current.range === range;
+    // Going to the section and back makes a new range for the same song.
+    const isCurrent = loaded.current?.track === track && sameRange(loaded.current.range, range);
 
     const finish = (buffer: AudioBuffer) => {
       const { versions, tooQuiet } = versionsWith((bands) => results.get(nameOf(bands))!);
@@ -154,6 +155,8 @@ export function useProgram(player: MusicPlayer, track: LoadedTrack | null, range
     retry: () => setAttempt((n) => n + 1),
   };
 }
+
+const sameRange = (a: Range, b: Range) => a.whole === b.whole && a.from === b.from && a.to === b.to;
 
 /**
  * Where to begin in a new range: from the start for a new section. Going
