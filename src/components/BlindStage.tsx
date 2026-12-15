@@ -17,6 +17,7 @@ import {
 } from '../lib/blindtest';
 import { useDict, useMusic } from '../lib/context';
 import type { Choice } from '../lib/useMusic';
+import type { LoadedTrack } from '../lib/useTrack';
 import type { EqId } from '../lib/versions';
 import { EqSelect } from './EqSelect';
 import { FileButton } from './FileButton';
@@ -33,16 +34,24 @@ export function BlindStage() {
   const { track, loading, error, shown, player, range, eqs, testing, setTesting, playing } = useMusic();
   const [test, setTest] = useState<BlindTest | null>(null);
   const [names, setNames] = useState<[EqId, EqId]>(['original', 'original']);
-  // Where every round starts over, in seconds from the start of what is played.
-  const cue = useRef(0);
+  // Where every round starts over, in seconds from the start of what is played, and in which song.
+  const cue = useRef<{ track: LoadedTrack | null; at: number }>({ track: null, at: 0 });
   const running = test !== null && !isOver(test);
+  const runningNow = useRef(running);
+  runningNow.current = running;
 
   // A sound counts as heard once its button is on while the music plays.
   useEffect(() => {
     if (playing && running) setTest(hear(test, test.slot));
   }, [playing, running, test]);
-  // Leaving the page drops the test.
-  useEffect(() => () => setTesting(null), [setTesting]);
+  // Leaving the page drops the test, and its music with it.
+  useEffect(
+    () => () => {
+      if (runningNow.current) player.pause();
+      setTesting(null);
+    },
+    [player, setTesting],
+  );
 
   const play = (next: BlindTest, slot: Slot) => player.select(memberOf(next, slot) === 0 ? 'a' : 'b');
   const change = (next: BlindTest) => {
@@ -53,18 +62,18 @@ export function BlindStage() {
       return setTesting(null);
     }
     // Every round starts over, so the change into it says nothing about the one before.
+    // Also after a pause: the music would go on from there.
     play(next, next.slot);
-    if (playing) player.play(cue.current);
+    player.seek(cue.current.at);
   };
   const begin = () => {
     const [first, second] = eqs;
     if (!first || !second) return;
     setTesting([first, second]);
     setNames([first.id, second.id]);
-    if (!range.whole) cue.current = 0;
-    // Another run in the same song starts where the last one did.
-    else if (test) player.seek(cue.current);
-    else cue.current = player.position() ?? 0;
+    if (!range.whole) cue.current = { track, at: 0 };
+    // Another run in the same song starts where the last one did, a run in another song where that one is.
+    else if (!test || cue.current.track !== track) cue.current = { track, at: player.position() ?? 0 };
     change(startTest());
   };
   const pick = (slot: Slot) => {
@@ -104,7 +113,7 @@ export function BlindStage() {
           )}
         </div>
       ) : running && testing ? (
-        <Run test={test} onTest={change} onSlot={pick} onCue={(to) => (cue.current = to)} />
+        <Run test={test} onTest={change} onSlot={pick} onCue={(to) => (cue.current = { track, at: to })} />
       ) : test ? (
         <Result test={test} names={names} onAgain={begin} onClose={() => setTest(null)} />
       ) : (
@@ -275,7 +284,8 @@ function Result({ test, names, onAgain, onClose }: ResultProps) {
   const t = useDict();
   const { ready, measuring, eqs } = useMusic();
   const { done, votes, ties, winner } = resultOf(test);
-  const name = (i: 0 | 1) => t.music.eqs[names[i]];
+  // Two pasted EQs have the same name, so they are told apart by their side in the setup.
+  const name = (i: 0 | 1) => (names[0] === names[1] ? t.blind.which(t.music.eqs[names[i]], i) : t.music.eqs[names[i]]);
   return (
     <div className="panel test-result">
       <p className="test-score" role="status">

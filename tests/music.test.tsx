@@ -6,7 +6,7 @@ import { DICTS } from '../src/lib/i18n';
 import { STORE_KEY } from '../src/lib/store';
 import { MAX_FILE_BYTES } from '../src/lib/useTrack';
 import { button, click, FakeWorker, open, setUp, visit } from './helpers/app';
-import { FILE_SECONDS } from './helpers/audio';
+import { fakeBuffer, FILE_SECONDS } from './helpers/audio';
 
 const t = DICTS.en;
 const m = t.music;
@@ -244,6 +244,20 @@ describe('the open player', () => {
     await waitFor(() => expect(latest().buffer).toHaveProperty('duration', 13), slow);
   });
 
+  it('stays at its moment when the loop is undone before it is ready', async () => {
+    const { latest, player } = await ready();
+    click(m.open);
+    fireEvent.click(play());
+    move(m.position, '15');
+    const source = latest();
+    fireEvent.click(radio(m.loop));
+    fireEvent.click(radio(m.whole));
+    // Long enough for the song to be handed over again, had it been taken for a new one.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(latest()).toBe(source);
+    expect(player.position()).toBeCloseTo(15);
+  });
+
   it('compares any two EQs, and simply disables what does not exist', async () => {
     const { player } = await ready();
     nav(t.tools.voicing.name);
@@ -346,6 +360,26 @@ describe('the blind test', () => {
     expect(localStorage.getItem(STORE_KEY)).not.toContain('Fc 1000 Hz Gain 3');
   });
 
+  it('tells two pasted EQs apart in the result, and only there', async () => {
+    const { player } = await ready();
+    nav(t.tools.blind.name);
+    for (const [label, gain] of [[b.first, 3], [b.second, -5]] as const) {
+      fireEvent.change(screen.getByRole('combobox', { name: label }), { target: { value: 'paste' } });
+      const text = screen.getByRole('textbox', { name: new RegExp(label) });
+      fireEvent.change(text, { target: { value: `Filter 1: ON PK Fc 1000 Hz Gain ${gain} dB Q 1` } });
+    }
+    await start();
+    for (let i = 0; i < 8; i++) {
+      expect(screen.getByRole('main').textContent).not.toContain(m.eqs.paste);
+      hearBoth();
+      // B plays now. The first one, with +3 dB, wins every round.
+      click(b.prefer(heardBy(player).bands[0]!.gain === 3 ? 'B' : 'A'));
+    }
+    const [first, second] = [b.which(m.eqs.paste, 0), b.which(m.eqs.paste, 1)];
+    expect(screen.getByRole('status').textContent).toBe(b.clear(first, 8, 8));
+    expect([...document.querySelectorAll('.stats dt')].map((dt) => dt.textContent)).toEqual([first, second, b.ties]);
+  });
+
   it('starts every round over at the chosen place in the song', async () => {
     const { player, ctx, latest } = await ready();
     click(m.open);
@@ -371,8 +405,74 @@ describe('the blind test', () => {
     expect(screen.getByText(b.round(3, 8))).toBeTruthy();
   });
 
+  it('starts the next round at the same place after a pause', async () => {
+    const { ctx, latest } = await ready();
+    click(m.open);
+    move(m.position, '12');
+    nav(t.tools.blind.name);
+    await start();
+    fireEvent.keyDown(window, { key: 'a' });
+    ctx.currentTime = 4;
+    fireEvent.keyDown(window, { key: 'b' });
+    click(m.pause);
+    click(b.none);
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(latest().offset).toBe(12);
+  });
+
+  it('starts a loop paused halfway at its beginning', async () => {
+    const { ctx, latest } = await ready();
+    click(m.open);
+    fireEvent.click(radio(m.loop));
+    await settled();
+    fireEvent.click(play());
+    ctx.currentTime = 5;
+    fireEvent.click(pause());
+    nav(t.tools.blind.name);
+    await start();
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(latest().loop).toBe(true);
+    expect(latest().offset).toBe(0);
+  });
+
+  it('starts another run in the same song where the last one did, and in a new song where that is', async () => {
+    const { ctx, latest } = await ready();
+    click(m.open);
+    move(m.position, '20');
+    nav(t.tools.blind.name);
+    const oneRound = () => {
+      fireEvent.keyDown(window, { key: 'a' });
+      hearBoth();
+      click(b.prefer('A'));
+      click(b.stop);
+    };
+    await start();
+    oneRound();
+    click(b.again);
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(latest().offset).toBe(20);
+    hearBoth();
+    click(b.prefer('A'));
+    click(b.stop);
+
+    // A song of ten seconds: the place from the last one is past its end.
+    vi.spyOn(ctx as unknown as AudioContext, 'decodeAudioData').mockImplementationOnce(async () => {
+      const samples = Float32Array.from({ length: 10 * ctx.sampleRate }, (_, i) => 0.2 * Math.sin(i * 0.31));
+      const buffer = fakeBuffer(1, samples.length, ctx.sampleRate);
+      buffer.copyToChannel(samples, 0);
+      return buffer;
+    });
+    choose(song('short.mp3'));
+    await waitFor(() => expect(corner()!.textContent).toContain('short.mp3'), slow);
+    await settled();
+    click(b.again);
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(latest().buffer).toHaveProperty('duration', 10);
+    expect(latest().offset).toBe(0);
+  });
+
   it('gives no verdict after a stop, and drops the test when you leave', async () => {
-    await ready();
+    const { player } = await ready();
     nav(t.tools.blind.name);
     await start();
     click(b.stop);
@@ -383,8 +483,12 @@ describe('the blind test', () => {
     expect(screen.getByRole('status').textContent).toBe(b.stopped(1));
     click(b.change);
     await start();
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(player.getState().playing).toBe(true);
     nav(t.tools.compress.name);
     expect(corner()).toBeTruthy();
+    // The music of the test goes with it, instead of going on with another EQ.
+    expect(player.getState().playing).toBe(false);
     nav(t.tools.blind.name);
     expect(button(b.start(8))).toBeTruthy();
   });
