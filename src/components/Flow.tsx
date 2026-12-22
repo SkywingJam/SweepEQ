@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronLeft,
   CircleOff,
   DoorClosed,
@@ -26,6 +27,7 @@ import type { AppState } from '../lib/state';
 import { SPACE_MARKS, useMarkKeys, useSweep } from '../lib/useSweep';
 import { EqChart, formatHz, type Series } from './EqChart';
 import { ParamsTable } from './ParamsTable';
+import { Phrases } from './Phrases';
 import { fill } from './range';
 import { SweepTrack } from './SweepTrack';
 import { AudioNotice, VolumeControl } from './VolumeControl';
@@ -77,7 +79,7 @@ export function Flow({ app }: Props) {
 
   return (
     <div className="screen">
-      <header className="bar">
+      <header className="bar flow-bar">
         <button type="button" className="icon-btn" aria-label={t.back} onClick={back}>
           <ChevronLeft aria-hidden />
         </button>
@@ -148,7 +150,7 @@ interface ScreenProps {
   lead?: string;
   icon?: ReactNode;
   wide?: boolean;
-  primary: Action & { disabled?: boolean; busy?: boolean };
+  primary: Action & { disabled?: boolean; busy?: boolean; done?: boolean };
   secondary?: Action[];
   children?: ReactNode;
 }
@@ -161,7 +163,11 @@ function Screen({ title, lead, icon, wide, primary, secondary, children }: Scree
         <div className="flow-text">
           {icon && <div className="hero-ic">{icon}</div>}
           <h1>{title}</h1>
-          {lead && <p className="lead">{lead}</p>}
+          {lead && (
+            <p className="lead">
+              <Phrases>{lead}</Phrases>
+            </p>
+          )}
         </div>
         <footer className="flow-foot">
           <button
@@ -172,6 +178,7 @@ function Screen({ title, lead, icon, wide, primary, secondary, children }: Scree
             onClick={primary.onClick}
           >
             {primary.busy && <LoaderCircle aria-hidden className="spin" />}
+            {primary.done && <Check aria-hidden />}
             {primary.label}
           </button>
           {secondary ? (
@@ -233,7 +240,11 @@ function Prep({ to }: StepProps) {
               <Icon aria-hidden />
               <div>
                 <b>{row.title}</b>
-                {row.sub && <small>{row.sub}</small>}
+                {row.sub && (
+                  <small>
+                    <Phrases>{row.sub}</Phrases>
+                  </small>
+                )}
               </div>
             </li>
           );
@@ -356,7 +367,7 @@ function Mark({ app, to }: StepProps) {
           </button>
           <button
             type="button"
-            className={`icon-btn${app.canUndo ? '' : ' invisible'}`}
+            className="icon-btn undo-btn"
             aria-label={t.undo}
             disabled={!app.canUndo}
             onClick={app.undo}
@@ -673,17 +684,14 @@ function Done({ app, to }: StepProps) {
 
   const preamp = suggestedPreamp(final.bands);
   const text = formatApo(final.bands, preamp);
-  const lead =
-    final.kind === 'flat'
-      ? d.flat
-      : final.kind === 'fitted'
-        ? `${
-            // A band beyond ±6 dB is split, so the result can have as many bands as the input or more.
-            final.bands.length < activeCount(voiced)
-              ? d.fitted(activeCount(voiced), final.bands.length, final.rms.toFixed(1))
-              : d.refitted(final.bands.length, final.rms.toFixed(1))
-          } ${d.lead}`
-        : `${d.plain(final.bands.length)} ${d.lead}`;
+  const about =
+    final.kind === 'fitted'
+      ? // A band beyond ±6 dB is split, so the result can have as many bands as the input or more.
+        final.bands.length < activeCount(voiced)
+        ? d.fitted(activeCount(voiced), final.bands.length, final.rms.toFixed(1))
+        : d.refitted(final.bands.length, final.rms.toFixed(1))
+      : d.plain(final.bands.length);
+  const lead = final.kind === 'flat' ? d.flat : t.sentences([about, d.lead]);
   const restart = () => {
     app.resetAll();
     to('prep');
@@ -700,6 +708,7 @@ function Done({ app, to }: StepProps) {
           ? { label: t.back, onClick: () => app.go({ view: 'home' }) }
           : {
               label: copy === 'copied' ? t.export.copied : d.copy,
+              done: copy === 'copied',
               onClick: async () => setCopy((await copyText(text)) ? 'copied' : 'failed'),
             }
       }

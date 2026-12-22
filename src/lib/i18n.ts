@@ -11,6 +11,8 @@ import type { EqId } from './versions';
 export interface Dict {
   title: string;
   tagline: string;
+  /** Puts sentences one after the other. */
+  sentences: (parts: string[]) => string;
   tools: { label: string } & Record<Tool, { name: string; desc: string }>;
   theme: { toDark: string; toLight: string };
   otherLang: { label: string; aria: string };
@@ -254,6 +256,7 @@ export interface Dict {
 const en: Dict = {
   title: 'SweepEQ: tune headphones by ear',
   tagline: 'Headphone EQ by ear',
+  sentences: (parts) => parts.join(' '),
   tools: {
     label: 'Tools',
     sweep: { name: 'Sweep', desc: 'Find what sticks out' },
@@ -596,6 +599,7 @@ const en: Dict = {
 const zh: Dict = {
   title: 'SweepEQ：凭耳朵调耳机',
   tagline: '凭耳朵调耳机 EQ',
+  sentences: (parts) => parts.join(''),
   tools: {
     label: '工具',
     sweep: { name: '扫频', desc: '找出突兀的频率' },
