@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { Thumb } from './Thumb';
 
 interface Props<T extends string> {
   label: string;
@@ -15,6 +16,7 @@ export function Segmented<T extends string>({ label, showLabel, value, options, 
     <fieldset className="segmented">
       <legend className={showLabel ? undefined : 'sr-only'}>{label}</legend>
       <div className="segmented-row">
+        <Thumb />
         {options.map((option) => (
           <label key={option.value}>
             <input

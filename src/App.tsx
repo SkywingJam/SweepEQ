@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AudioEngine, DEFAULT_VOLUME } from './audio/engine';
 import { MusicPlayer } from './audio/player';
 import { Flow } from './components/Flow';
@@ -26,8 +27,9 @@ export function App({ createEngine = () => new AudioEngine(), createPlayer = () 
   const music = useMusicState(player, app);
   const t = DICTS[lang];
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#09090b' : '#ffffff');
   }, [theme]);
 
   useEffect(() => {
@@ -71,7 +73,9 @@ export function App({ createEngine = () => new AudioEngine(), createPlayer = () 
       toggleTheme: () => {
         const next = theme === 'dark' ? 'light' : 'dark';
         writePref('theme', next);
-        setTheme(next);
+        // Fades from one theme to the other where the browser can.
+        if (document.startViewTransition) document.startViewTransition(() => flushSync(() => setTheme(next)));
+        else setTheme(next);
       },
       toggleLang: () => {
         const next = lang === 'en' ? 'zh' : 'en';
@@ -89,7 +93,7 @@ export function App({ createEngine = () => new AudioEngine(), createPlayer = () 
       <PrefsContext value={prefs}>
         <AudioControlsContext value={audio}>
           <MusicContext value={music}>
-            <div className={music.shown ? 'with-player' : undefined}>
+            <div className={music.shown ? `with-player${music.track ? '' : ' without-song'}` : undefined}>
               {route.view === 'home' && <Home app={app} />}
               {route.view === 'flow' && <Flow app={app} />}
               {route.view === 'tools' && <Tools app={app} tool={route.tool} />}

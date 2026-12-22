@@ -41,11 +41,12 @@ function previewPath(group: Annotation): string | null {
 export function SweepTrack(props: Props) {
   const { groups, playhead, readout, withReadout, onDragStart, onDrag, onDragEnd, onNudge, onJump } = props;
   const t = useDict();
-  const track = useRef<HTMLDivElement>(null);
+  /** The part from 20 Hz to 20 kHz. The track is a little wider, so the handle fits at both ends. */
+  const area = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
 
   const positionOf = (event: PointerEvent) => {
-    const { left, width } = track.current!.getBoundingClientRect();
+    const { left, width } = area.current!.getBoundingClientRect();
     return width ? Math.min(1, Math.max(0, (event.clientX - left) / width)) : 0;
   };
   const finish = (event: PointerEvent, released: boolean) => {
@@ -65,7 +66,6 @@ export function SweepTrack(props: Props) {
 
   return (
     <div
-      ref={track}
       className="track"
       onMouseDown={(event) => {
         // Keep focus where it was, so the arrow keys go on placing marks.
@@ -84,63 +84,65 @@ export function SweepTrack(props: Props) {
       onPointerUp={(event) => finish(event, true)}
       onPointerCancel={(event) => finish(event, false)}
     >
-      {MINOR.map((f) => (
-        <i key={f} className="track-line minor" style={{ left: `${freqToPos(f) * 100}%` }} />
-      ))}
-      {FREQ_TICKS.map((f) => (
-        <i
-          key={f}
-          className={`track-line${SPARSE.includes(f) ? ' sparse' : ''}`}
-          style={{ left: `${freqToPos(f) * 100}%` }}
-        >
-          <span>{formatTick(f)}</span>
-        </i>
-      ))}
+      <div className="track-area" ref={area}>
+        {MINOR.map((f) => (
+          <i key={f} className="track-line minor" style={{ left: `${freqToPos(f) * 100}%` }} />
+        ))}
+        {FREQ_TICKS.map((f) => (
+          <i
+            key={f}
+            className={`track-line${SPARSE.includes(f) ? ' sparse' : ''}`}
+            style={{ left: `${freqToPos(f) * 100}%` }}
+          >
+            <span>{formatTick(f)}</span>
+          </i>
+        ))}
 
-      {groups.map((group) => {
-        const path = previewPath(group);
-        const key = annotationMarkers(group)[0]!.id;
-        return (
-          <div key={key} className="track-mark">
-            {group.start && group.end && (
-              <div
-                className="track-region"
-                style={{
-                  left: `${freqToPos(group.start.freq) * 100}%`,
-                  width: `${(freqToPos(group.end.freq) - freqToPos(group.start.freq)) * 100}%`,
-                }}
-              />
-            )}
-            {path && (
-              <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden>
-                <path d={path} vectorEffect="non-scaling-stroke" />
-              </svg>
-            )}
-            {annotationMarkers(group).map((marker) => (
-              <div
-                key={marker.id}
-                className={`track-handle ${marker.type}`}
-                style={{ left: `${freqToPos(marker.freq) * 100}%` }}
-              >
-                <span>{t.markers[marker.type].charAt(0)}</span>
-              </div>
-            ))}
-          </div>
-        );
-      })}
+        {groups.map((group) => {
+          const path = previewPath(group);
+          const key = annotationMarkers(group)[0]!.id;
+          return (
+            <div key={key} className="track-mark">
+              {group.start && group.end && (
+                <div
+                  className="track-region"
+                  style={{
+                    left: `${freqToPos(group.start.freq) * 100}%`,
+                    width: `${(freqToPos(group.end.freq) - freqToPos(group.start.freq)) * 100}%`,
+                  }}
+                />
+              )}
+              {path && (
+                <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden>
+                  <path d={path} vectorEffect="non-scaling-stroke" />
+                </svg>
+              )}
+              {annotationMarkers(group).map((marker) => (
+                <div
+                  key={marker.id}
+                  className={`track-handle ${marker.type}`}
+                  style={{ left: `${freqToPos(marker.freq) * 100}%` }}
+                >
+                  <span>{t.markers[marker.type].charAt(0)}</span>
+                </div>
+              ))}
+            </div>
+          );
+        })}
 
-      {withReadout && <output className="track-readout" ref={readout} aria-hidden />}
-      <div
-        ref={playhead}
-        className="playhead"
-        role="slider"
-        tabIndex={0}
-        aria-label={t.sweep.position}
-        aria-valuemin={MIN_FREQ}
-        aria-valuemax={MAX_FREQ}
-        aria-valuenow={MIN_FREQ}
-        onKeyDown={onKeyDown}
-      />
+        {withReadout && <output className="track-readout" ref={readout} aria-hidden />}
+        <div
+          ref={playhead}
+          className="playhead"
+          role="slider"
+          tabIndex={0}
+          aria-label={t.sweep.position}
+          aria-valuemin={MIN_FREQ}
+          aria-valuemax={MAX_FREQ}
+          aria-valuenow={MIN_FREQ}
+          onKeyDown={onKeyDown}
+        />
+      </div>
     </div>
   );
 }

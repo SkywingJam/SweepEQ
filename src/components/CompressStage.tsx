@@ -354,14 +354,14 @@ function Results({ input, result }: { input: readonly Band[]; result: CompressRe
         </table>
       </div>
       <p className="hint">
-        {[
-          result.kind === 'unchanged' && t.compress.unchanged,
-          result.keptShelf >= 0 && t.compress.shelfKept,
-          otherShelf && t.compress.otherShelf,
-          t.compress.range,
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        {t.sentences(
+          [
+            result.kind === 'unchanged' && t.compress.unchanged,
+            result.keptShelf >= 0 && t.compress.shelfKept,
+            otherShelf && t.compress.otherShelf,
+            t.compress.range,
+          ].filter((part) => part !== false),
+        )}
       </p>
 
       <ExportPanel text={formatApo(bands, stats.preamp)} fileName={`sweepeq-${bands.length}-bands.txt`} />
