@@ -342,8 +342,7 @@ function Results({ input, result }: { input: readonly Band[]; result: CompressRe
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>
-                  {band.type}
-                  {i === result.keptShelf && <span className="badge">{t.compress.kept}</span>}
+                  {band.type} {i === result.keptShelf && <span className="badge">{t.compress.kept}</span>}
                 </td>
                 <td>{Number(band.freq.toFixed(1))} Hz</td>
                 <td>{signed(band.gain)} dB</td>
