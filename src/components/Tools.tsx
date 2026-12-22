@@ -4,7 +4,9 @@ import type { AppState } from '../lib/state';
 import { Brand, Prefs } from './Bar';
 import { BlindStage } from './BlindStage';
 import { CompressStage } from './CompressStage';
+import { Phrases } from './Phrases';
 import { SweepStage } from './SweepStage';
+import { Thumb } from './Thumb';
 import { TuneStage } from './TuneStage';
 import { VoicingStage } from './VoicingStage';
 
@@ -37,10 +39,11 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
   };
 
   return (
-    <div className="screen">
+    <div className="screen tools">
       <header className="bar tools-bar">
         <Brand onHome={() => go({ view: 'home' })} />
         <nav className="seg" aria-label={t.tools.label}>
+          <Thumb />
           {TOOLS.map((id) => (
             <button
               key={id}
@@ -61,7 +64,7 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
         </Prefs>
       </header>
 
-      <main className="tool-main">
+      <main key={tool} className="tool-main">
         {tool === 'sweep' && (
           <SweepStage
             markers={app.markers}
@@ -131,7 +134,9 @@ export function Tools({ app, tool }: { app: AppState; tool: Tool }) {
         {tool === 'blind' && <BlindStage />}
       </main>
 
-      <footer className="tool-foot">{t.privacy}</footer>
+      <footer className="tool-foot">
+        <Phrases>{t.privacy}</Phrases>
+      </footer>
     </div>
   );
 }

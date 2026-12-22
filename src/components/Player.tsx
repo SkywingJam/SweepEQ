@@ -83,7 +83,9 @@ function Mini({ opener }: { opener: React.RefObject<HTMLButtonElement | null> })
   const name = t.music.eqs[eqs[heard === 'a' ? 0 : 1]?.id ?? 'original'];
   return (
     <>
-      <i className="mini-line" ref={line} aria-hidden />
+      <span className="mini-track" aria-hidden>
+        <i className="mini-line" ref={line} />
+      </span>
       <PlayPause className="play mini-play" />
       <button type="button" className="mini-info" ref={opener} aria-label={t.music.open} onClick={() => setOpen(true)}>
         <span>
@@ -94,7 +96,7 @@ function Mini({ opener }: { opener: React.RefObject<HTMLButtonElement | null> })
       </button>
       <button
         type="button"
-        className="ab"
+        className={`ab${heard === 'b' ? ' b' : ''}`}
         aria-label={t.music.toggle(name)}
         disabled={!eqs[1]}
         onClick={() => setSide(heard === 'a' ? 'b' : 'a')}

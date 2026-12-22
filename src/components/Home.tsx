@@ -3,6 +3,7 @@ import { useDict } from '../lib/context';
 import { TOOLS, type Tool } from '../lib/route';
 import type { AppState } from '../lib/state';
 import { Brand, Prefs } from './Bar';
+import { Phrases } from './Phrases';
 
 const ICONS: Record<Tool, typeof Ear> = {
   sweep: AudioWaveform,
@@ -42,7 +43,9 @@ export function Home({ app }: { app: AppState }) {
       </header>
       <main className="home-main">
         <h1>{t.home.title}</h1>
-        <p className="lead">{t.home.lead}</p>
+        <p className="lead">
+          <Phrases>{t.home.lead}</Phrases>
+        </p>
         <div className="home-cta">
           <button type="button" className="btn primary cta" onClick={start}>
             {resumable ? t.home.resume : t.home.start}
@@ -57,7 +60,11 @@ export function Home({ app }: { app: AppState }) {
               </button>
             )}
           </div>
-          {parts.length > 0 && <p className="saved">{t.home.saved(parts)}</p>}
+          {parts.length > 0 && (
+            <p className="saved">
+              <Phrases>{t.home.saved(parts)}</Phrases>
+            </p>
+          )}
         </div>
         <p className="label" id="tools-label">
           {t.home.tools}
@@ -80,7 +87,9 @@ export function Home({ app }: { app: AppState }) {
           })}
         </ul>
       </main>
-      <p className="foot-note">{t.privacy}</p>
+      <p className="foot-note">
+        <Phrases>{t.privacy}</Phrases>
+      </p>
     </div>
   );
 }

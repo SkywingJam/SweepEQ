@@ -7,6 +7,8 @@
     // Storage can be blocked. The system setting decides then.
   }
   var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  document.documentElement.dataset.theme =
-    saved === 'light' || saved === 'dark' ? saved : dark ? 'dark' : 'light';
+  var theme = saved === 'light' || saved === 'dark' ? saved : dark ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  // The colour of the browser's own bars on a phone.
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#09090b' : '#ffffff';
 })();
